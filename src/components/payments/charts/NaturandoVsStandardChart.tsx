@@ -242,7 +242,7 @@ export const NaturandoVsStandardChart: React.FC<NaturandoVsStandardChartProps> =
       </div>
 
       {/* SVG Financial Canvas */}
-      <div className="relative w-full overflow-hidden select-none bg-slate-950/90 rounded-[5px] border border-slate-800/80 p-1">
+      <div className="relative w-full overflow-hidden select-none bg-slate-50 dark:bg-slate-950/90 rounded-[5px] border border-slate-200 dark:border-slate-800/80 p-1">
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           className="w-full h-48 sm:h-56 cursor-crosshair overflow-visible"
@@ -286,10 +286,11 @@ export const NaturandoVsStandardChart: React.FC<NaturandoVsStandardChartProps> =
                   y1={y}
                   x2={svgWidth - padRight}
                   y2={y}
-                  stroke="#334155"
+                  stroke="currentColor"
+                  className="text-slate-300 dark:text-slate-800"
                   strokeWidth="0.6"
                   strokeDasharray="2,3"
-                  opacity="0.4"
+                  opacity="0.8"
                 />
                 <text
                   x={padLeft - 4}
@@ -297,7 +298,8 @@ export const NaturandoVsStandardChart: React.FC<NaturandoVsStandardChartProps> =
                   textAnchor="end"
                   fontSize="9.5"
                   fontWeight="600"
-                  fill="#94a3b8"
+                  fill="currentColor"
+                  className="text-slate-500 dark:text-slate-400"
                   fontFamily="monospace"
                 >
                   €{val}
@@ -406,7 +408,8 @@ export const NaturandoVsStandardChart: React.FC<NaturandoVsStandardChartProps> =
                 textAnchor="middle"
                 fontSize="9"
                 fontWeight="600"
-                fill="#94a3b8"
+                fill="currentColor"
+                className="text-slate-500 dark:text-slate-400"
                 fontFamily="monospace"
               >
                 {pt.shortDate}
@@ -441,29 +444,29 @@ export const NaturandoVsStandardChart: React.FC<NaturandoVsStandardChartProps> =
         {/* Dynamic Financial Tooltip Card */}
         {activeHover && (
           <div
-            className="absolute z-20 pointer-events-none p-1.5 rounded-[5px] bg-slate-900/95 border border-slate-700 text-white shadow-xl text-[10px] space-y-0.5 animate-in fade-in duration-75"
+            className="absolute z-20 pointer-events-none p-1.5 rounded-[5px] bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-white shadow-xl text-[10px] space-y-0.5 animate-in fade-in duration-75"
             style={{
               left: `${Math.min(svgWidth - 140, Math.max(10, (activeHover.x / svgWidth) * 100))}%`,
               top: '8px',
             }}
           >
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-0.5 font-bold">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-0.5 font-bold">
               <span className="truncate max-w-[110px]">{activeHover.clientName}</span>
-              <span className={`px-1 py-0.2 rounded text-[8px] uppercase ${activeHover.isNaturando ? 'bg-purple-900/80 text-purple-200' : 'bg-emerald-900/80 text-emerald-200'}`}>
+              <span className={`px-1 py-0.2 rounded text-[8px] uppercase ${activeHover.isNaturando ? 'bg-purple-100 dark:bg-purple-900/80 text-purple-800 dark:text-purple-200' : 'bg-emerald-100 dark:bg-emerald-900/80 text-emerald-800 dark:text-emerald-200'}`}>
                 {activeHover.isNaturando ? 'Naturando' : 'Diretto'}
               </span>
             </div>
             <div className="flex justify-between gap-3 font-mono">
-              <span className="text-slate-400">Prezzo Lavoro:</span>
-              <span className="font-bold text-slate-100">€ {activeHover.price}</span>
+              <span className="text-slate-500 dark:text-slate-400">Prezzo Lavoro:</span>
+              <span className="font-bold text-slate-900 dark:text-slate-100">€ {activeHover.price}</span>
             </div>
             <div className="flex justify-between gap-3 font-mono">
-              <span className="text-slate-400">Margine Utile:</span>
-              <span className="font-bold text-emerald-400">€ {activeHover.margin} ({activeHover.marginPct}%)</span>
+              <span className="text-slate-500 dark:text-slate-400">Margine Utile:</span>
+              <span className="font-bold text-emerald-600 dark:text-emerald-400">€ {activeHover.margin} ({activeHover.marginPct}%)</span>
             </div>
-            <div className="flex justify-between gap-3 font-mono text-[9px] pt-0.5 border-t border-slate-800/80">
-              <span className="text-amber-400">Top Envelope:</span>
-              <span className="font-bold text-amber-300">{activeHover.bestMarginRunningMax}%</span>
+            <div className="flex justify-between gap-3 font-mono text-[9px] pt-0.5 border-t border-slate-100 dark:border-slate-800/80">
+              <span className="text-amber-600 dark:text-amber-400">Top Envelope:</span>
+              <span className="font-bold text-amber-600 dark:text-amber-300">{activeHover.bestMarginRunningMax}%</span>
             </div>
           </div>
         )}

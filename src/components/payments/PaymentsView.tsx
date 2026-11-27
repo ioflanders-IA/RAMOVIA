@@ -1664,10 +1664,10 @@ export const PaymentsView: React.FC = () => {
                 </div>
               ) : (
                 <div className="p-1">
-                  {/* Donut Chart a sinistra, Categorie rappresentate a destra */}
-                  <div className="flex flex-col sm:flex-row items-center sm:items-start justify-center gap-4">
+                  {/* Donut Chart a sinistra, Categorie rappresentate a destra affiancate SEMPRE */}
+                  <div className="flex flex-row items-center justify-between gap-2 sm:gap-4">
                     {/* Donut SVG a sinistra */}
-                    <div className="relative w-40 h-40 sm:w-44 sm:h-44 shrink-0 flex items-center justify-center my-auto">
+                    <div className="relative w-32 h-32 sm:w-44 sm:h-44 shrink-0 flex items-center justify-center my-auto">
                       <svg viewBox="0 0 100 100" className="w-full h-full transform -rotate-90">
                         {(() => {
                           const radius = 36;
@@ -1700,13 +1700,13 @@ export const PaymentsView: React.FC = () => {
                       </svg>
 
                       {/* Donut Center Hole display */}
-                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none p-2">
-                        <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider">
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none p-1">
+                        <span className="text-[8.5px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider truncate max-w-[80px]">
                           {selectedCategoryKey
                             ? expensesByCategory.find((c) => c.category === selectedCategoryKey)?.label
-                            : 'Totale Spese'}
+                            : 'Totale'}
                         </span>
-                        <span className="font-mono font-extrabold text-xs sm:text-sm text-slate-900 dark:text-slate-100">
+                        <span className="font-mono font-extrabold text-[11px] sm:text-sm text-slate-900 dark:text-slate-100">
                           € {formatAmountNoCents(
                             selectedCategoryKey
                               ? expensesByCategory.find((c) => c.category === selectedCategoryKey)?.amount || 0
@@ -1714,35 +1714,36 @@ export const PaymentsView: React.FC = () => {
                           )}
                         </span>
                         {selectedCategoryKey && (
-                          <span className="text-[9.5px] font-bold text-emerald-600">
+                          <span className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
                             {expensesByCategory.find((c) => c.category === selectedCategoryKey)?.percentage.toFixed(1)}%
                           </span>
                         )}
                       </div>
                     </div>
 
-                    {/* Categorie a destra: SENZA SFONDO NÉ BORDI CARD, SENZA PALLINE, TESTO COLORATO */}
-                    <div className="flex-1 min-w-0 w-full space-y-1">
+                    {/* Categorie a destra: SENZA SFONDO NÉ BORDI CARD, TESTO COLORATO */}
+                    <div className="flex-1 min-w-0 space-y-0.5 max-h-48 sm:max-h-56 overflow-y-auto pr-1">
                       {expensesByCategory.map((cat) => {
                         const isSelected = selectedCategoryKey === cat.category;
                         return (
                           <div
                             key={cat.category}
                             onClick={() => setSelectedCategoryKey((prev) => (prev === cat.category ? null : cat.category))}
-                            className={`py-1 px-1 flex items-center justify-between gap-2 cursor-pointer transition-opacity border-b border-slate-100/60 dark:border-slate-800/60 last:border-b-0 ${
+                            className={`py-0.5 px-1 flex items-center justify-between gap-1.5 cursor-pointer transition-opacity border-b border-slate-100/60 dark:border-slate-800/60 last:border-b-0 ${
                               isSelected ? 'opacity-100 font-extrabold' : 'opacity-85 hover:opacity-100'
                             }`}
                           >
                             {/* Nome categoria con colore associato al posto della pallina */}
                             <span
-                              className="truncate text-xs font-bold transition-colors"
+                              className="truncate text-[11px] sm:text-xs font-bold transition-colors min-w-0"
                               style={{ color: cat.color }}
+                              title={cat.label}
                             >
                               {cat.label}
                             </span>
-                            <div className="flex items-center gap-2.5 shrink-0 font-mono text-[11px]">
-                              <span className="text-slate-500 dark:text-slate-400 text-[10px]">
-                                {cat.percentage.toFixed(1)}%
+                            <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px] sm:text-[11px]">
+                              <span className="text-slate-400 text-[9px] sm:text-[10px]">
+                                {cat.percentage.toFixed(0)}%
                               </span>
                               <span className="font-bold text-slate-900 dark:text-slate-100">
                                 € {cat.amount.toFixed(0)}
@@ -1796,7 +1797,7 @@ export const PaymentsView: React.FC = () => {
 
                 {/* Combined Financial Spline & Histogram Chart */}
                 <div className="pt-2 relative">
-                  <div className="h-44 flex items-end justify-between gap-1.5 px-2 relative bg-slate-950/90 rounded-[5px] border border-slate-800 p-2 pt-4">
+                  <div className="h-44 flex items-end justify-between gap-1.5 px-2 relative bg-slate-50 dark:bg-slate-950/90 rounded-[5px] border border-slate-200 dark:border-slate-800 p-2 pt-4">
                     {/* SVG Trendline Spline overlay */}
                     <svg className="absolute inset-0 w-full h-full pointer-events-none p-2 pt-4" viewBox="0 0 100 100" preserveAspectRatio="none">
                       <defs>
@@ -1867,13 +1868,13 @@ export const PaymentsView: React.FC = () => {
                         >
                           {/* Tooltip on hover */}
                           {isHovered && (
-                            <div className="absolute -top-10 z-30 bg-slate-900 text-white text-[10px] p-1.5 rounded shadow-lg whitespace-nowrap animate-in fade-in duration-100 border border-slate-700">
+                            <div className="absolute -top-10 z-30 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-[10px] p-1.5 rounded shadow-lg whitespace-nowrap animate-in fade-in duration-100 border border-slate-200 dark:border-slate-700">
                               <div className="font-bold">{m.fullLabel}</div>
-                              <div className="font-mono text-emerald-400 font-bold">€ {m.amount.toFixed(2)} ({m.count} spese)</div>
+                              <div className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">€ {m.amount.toFixed(2)} ({m.count} spese)</div>
                             </div>
                           )}
 
-                          <div className="w-full max-w-[24px] bg-slate-800/60 rounded-t-[4px] overflow-hidden flex items-end h-full relative">
+                          <div className="w-full max-w-[24px] bg-slate-200/80 dark:bg-slate-800/60 rounded-t-[4px] overflow-hidden flex items-end h-full relative">
                             <div
                               className={`w-full rounded-t-[4px] transition-all duration-300 ${
                                 isHovered
@@ -1886,7 +1887,7 @@ export const PaymentsView: React.FC = () => {
                             />
                           </div>
 
-                          <span className="text-[9px] font-mono font-semibold text-slate-400 mt-1 truncate max-w-full text-center">
+                          <span className="text-[9px] font-mono font-semibold text-slate-600 dark:text-slate-400 mt-1 truncate max-w-full text-center">
                             {m.label}
                           </span>
                         </div>

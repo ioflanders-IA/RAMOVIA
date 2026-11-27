@@ -1,13 +1,22 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Client, Job, CantiereSite, GardenNotes, JobCostItem, JobCostCategory, User } from '../../types';
+import { Client, Job, CantiereSite, GardenNotes, JobCostItem, JobCostCategory, User, Quote, QuoteStatus } from '../../types';
 import { ClientModal } from './ClientModal';
 import { JobModal, NATURANDO_LOGO_URL } from '../jobs/JobModal';
 import { JobDetailViewModal } from '../jobs/JobDetailViewModal';
 import { JobCostManagerModal } from '../jobs/JobCostManagerModal';
 import { ManualMaintenanceModal } from '../inventory/ManualMaintenanceModal';
+import { QuoteEditorPage } from '../quotes/QuoteEditorPage';
 import { FormattedNote } from '../common/FormattedNote';
 import { getRenamedCategoriesMap, getCanonicalCategoryKey } from '../../utils/categoryUtils';
+import {
+  buildJobPrefillFromQuote,
+  formatCurrencyIT,
+  formatDateIT,
+  QUOTE_STATUS_META,
+  QUOTE_STATUS_ORDER,
+} from '../../utils/quoteUtils';
+import { generateQuotePdf } from '../../utils/quotePdfGenerator';
 import {
   Users,
   Plus,
@@ -41,6 +50,9 @@ import {
   ChevronDown,
   Wallet,
   Wrench,
+  FileText,
+  FileDown,
+  CalendarPlus,
 } from 'lucide-react';
 import { getClientColor, CLIENT_COLOR_OPTIONS } from '../../utils/clientColors';
 
@@ -329,6 +341,8 @@ export const ClientsView: React.FC = () => {
     jobs,
     users,
     workedDays,
+    quotes,
+    companyProfile,
     addClient,
     updateClient,
     deleteClient,
@@ -336,6 +350,7 @@ export const ClientsView: React.FC = () => {
     updateJob,
     addJobCost,
     deleteJobCost,
+    updateQuote,
     inventory,
     currentUser,
   } = useApp();
@@ -368,9 +383,13 @@ export const ClientsView: React.FC = () => {
   const [creatingJobForClient, setCreatingJobForClient] = useState<Client | null>(null);
   const [editingJob, setEditingJob] = useState<Job | null>(null);
 
-  // Accordion state: both closed by default
+  // Accordion state: closed by default
   const [showGardensSection, setShowGardensSection] = useState(false);
   const [showJobsSection, setShowJobsSection] = useState(false);
+  const [showQuotesSection, setShowQuotesSection] = useState(false);
+  const [creatingQuoteForClient, setCreatingQuoteForClient] = useState<Client | null>(null);
+  const [editingClientQuote, setEditingClientQuote] = useState<Quote | null>(null);
+  const [convertingClientQuote, setConvertingClientQuote] = useState<Quote | null>(null);
   const [viewingJob, setViewingJob] = useState<Job | null>(null);
   const [expandedJobIds, setExpandedJobIds] = useState<Record<string, boolean>>({});
 
@@ -405,6 +424,19 @@ export const ClientsView: React.FC = () => {
       .filter((j) => j.clientId === activeClient.id || j.clientName === activeClient.name)
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [jobs, activeClient]);
+
+  // Quotes for active client
+  const clientQuotes = useMemo(() => {
+    if (!activeClient) return [];
+    const normalizedName = activeClient.name.trim().toLowerCase();
+    return quotes
+      .filter(
+        (q) =>
+          q.clientId === activeClient.id ||
+          (q.clientName || '').trim().toLowerCase() === normalizedName
+      )
+      .sort((a, b) => (b.date || b.createdAt || '').localeCompare(a.date || a.createdAt || ''));
+  }, [quotes, activeClient]);
 
   // Financial summary for active client (Spese + Manodopera + Naturando)
   const clientFinancials = useMemo(() => {
@@ -615,6 +647,24 @@ export const ClientsView: React.FC = () => {
       </div>
     );
   };
+
+  // ==========================================
+  // FULL-PAGE QUOTE EDITOR FROM CLIENT ARCHIVE
+  // ==========================================
+  if (creatingQuoteForClient || editingClientQuote) {
+    return (
+      <div className="-m-[2px] md:ml-0">
+        <QuoteEditorPage
+          quote={editingClientQuote}
+          preselectedClient={creatingQuoteForClient}
+          onClose={() => {
+            setCreatingQuoteForClient(null);
+            setEditingClientQuote(null);
+          }}
+        />
+      </div>
+    );
+  }
 
   // ==========================================
   // VIEW 1: CONTACTS DIRECTORY LIST (RUBRICA)
@@ -1442,6 +1492,136 @@ export const ClientsView: React.FC = () => {
         )}
       </div>
 
+      {/* SECTION 3: ARCHIVIO PREVENTIVI DEL CLIENTE */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[7px] p-[3px] shadow-xs space-y-[3px]">
+        <div
+          onClick={() => setShowQuotesSection(!showQuotesSection)}
+          className="flex items-center justify-between cursor-pointer select-none p-1 px-1.5"
+        >
+          <div className="flex items-center gap-1.5">
+            <FileText className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+              Preventivi
+            </h2>
+            {clientQuotes.length > 0 && (
+              <span className="font-mono text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                {clientQuotes.length}
+              </span>
+            )}
+            <ChevronRight
+              className={`w-4 h-4 text-slate-400 transition-transform ${showQuotesSection ? 'rotate-90' : ''}`}
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setCreatingQuoteForClient(activeClient);
+            }}
+            className="w-7 h-7 sm:w-8 sm:h-8 bg-emerald-700 hover:bg-emerald-600 text-white rounded-[5px] flex items-center justify-center transition-colors cursor-pointer shadow-xs shrink-0"
+            title="Nuovo Preventivo"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        </div>
+
+        {showQuotesSection && (
+          <>
+            {clientQuotes.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400">
+                Nessun preventivo archiviato per {activeClient.name}.
+              </div>
+            ) : (
+              <div className="space-y-[3px] pt-1">
+                {clientQuotes.map((q) => {
+                  const statusMeta = QUOTE_STATUS_META[q.status] || QUOTE_STATUS_META.draft;
+                  return (
+                    <div
+                      key={q.id}
+                      className="p-2 rounded-[6px] border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 space-y-1.5 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono font-bold text-[11px] text-emerald-700 dark:text-emerald-400">
+                              {q.number}
+                            </span>
+                            <span className="text-slate-400">·</span>
+                            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                              {formatDateIT(q.date)}
+                            </span>
+                          </div>
+                          {q.subject && (
+                            <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate">
+                              {q.subject}
+                            </div>
+                          )}
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            {q.items.length} {q.items.length === 1 ? 'voce' : 'voci'} ·{' '}
+                            {q.vatRate > 0 ? `IVA ${q.vatRate}%` : 'Senza IVA'}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <span className="font-mono tabular-nums font-extrabold text-slate-900 dark:text-slate-100">
+                            € {formatCurrencyIT(q.totalAmount)}
+                          </span>
+                          <select
+                            value={q.status}
+                            onChange={(e) => updateQuote({ ...q, status: e.target.value as QuoteStatus })}
+                            className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold uppercase cursor-pointer focus:outline-none ${statusMeta.badgeClass}`}
+                          >
+                            {QUOTE_STATUS_ORDER.map((st) => (
+                              <option
+                                key={st}
+                                value={st}
+                                className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                              >
+                                {QUOTE_STATUS_META[st].label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-1 pt-1 border-t border-slate-200/70 dark:border-slate-700/60">
+                        {q.status === 'accepted' && (
+                          <button
+                            type="button"
+                            onClick={() => setConvertingClientQuote(q)}
+                            className="px-2 py-1 rounded-[5px] bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer mr-auto"
+                          >
+                            <CalendarPlus className="w-3 h-3" />
+                            <span>Crea Intervento</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setEditingClientQuote(q)}
+                          className="px-2 py-1 rounded-[5px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                          <span>Apri</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => generateQuotePdf(q, companyProfile)}
+                          className="px-2 py-1 rounded-[5px] bg-slate-900 dark:bg-emerald-900/70 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <FileDown className="w-3 h-3" />
+                          <span>PDF</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
       {/* MODAL: AGGIUNGI GIARDINO AL CLIENTE */}
       {isAddingGarden && (
         <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 p-[7px] backdrop-blur-xs">
@@ -1701,6 +1881,23 @@ export const ClientsView: React.FC = () => {
           }
           preselectedJobId={maintenanceForJobItem.job.id}
           onClose={() => setMaintenanceForJobItem(null)}
+        />
+      )}
+
+      {/* Convert Accepted Quote to Job from Client Archive */}
+      {convertingClientQuote && (
+        <JobModal
+          job={null}
+          initialValues={buildJobPrefillFromQuote(convertingClientQuote)}
+          onClose={() => setConvertingClientQuote(null)}
+          onSave={async (jobData) => {
+            const createdJobId = await addJob(jobData);
+            await updateQuote({
+              ...convertingClientQuote,
+              convertedJobId: createdJobId,
+            });
+            setConvertingClientQuote(null);
+          }}
         />
       )}
     </div>

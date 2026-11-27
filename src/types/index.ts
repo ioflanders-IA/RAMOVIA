@@ -309,3 +309,79 @@ export interface WorkedDay {
   paid?: boolean;
   createdAt: string;
 }
+
+// QUOTES (PREVENTIVI) & COMPANY PROFILE
+export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected' | 'expired';
+
+export type QuotePricingMode = 'lump_sum' | 'per_sqm';
+
+export type QuoteDiscountType = 'none' | 'amount' | 'percent';
+
+export type QuoteVatRate = 0 | 10 | 22;
+
+export interface QuoteLineItem {
+  id: string;
+  description: string;
+  pricingMode: QuotePricingMode;
+  quantity?: number; // Superficie in mq quando pricingMode === 'per_sqm'
+  unitPrice: number; // Importo a corpo o prezzo €/mq
+  total: number;
+}
+
+export interface Quote {
+  id: string;
+  number: string; // es. PREV-2026-001
+  date: string; // YYYY-MM-DD
+  validUntil?: string; // YYYY-MM-DD
+  status: QuoteStatus;
+  subject?: string;
+  clientId?: string;
+  clientName: string;
+  clientAddress?: string;
+  clientPhone?: string;
+  clientEmail?: string;
+  clientVatOrTaxCode?: string;
+  cantiereId?: string;
+  cantiereName?: string;
+  clientSquareMeters?: number;
+  items: QuoteLineItem[];
+  subtotal: number;
+  discountType: QuoteDiscountType;
+  discountValue: number;
+  discountAmount: number;
+  taxableAmount: number;
+  vatRate: QuoteVatRate;
+  vatAmount: number;
+  totalAmount: number;
+  paymentMethod?: string;
+  notes?: string;
+  includeSignatureBox: boolean;
+  convertedJobId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CompanyProfile {
+  companyName: string;
+  address: string;
+  vatOrTaxCode: string;
+  phone: string;
+  email: string;
+  pec: string;
+  iban: string;
+}
+
+export type AppTab =
+  | 'dashboard'
+  | 'map'
+  | 'calendar'
+  | 'workers'
+  | 'clients'
+  | 'inventory'
+  | 'reports'
+  | 'naturando'
+  | 'payments'
+  | 'quotes'
+  | 'weather'
+  | 'team';
+

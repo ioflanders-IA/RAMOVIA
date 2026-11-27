@@ -7,48 +7,26 @@ interface AccountModalProps {
 }
 
 export const AccountModal: React.FC<AccountModalProps> = ({ onClose }) => {
-  const { currentUser } = useApp();
+  const { currentUser, companyProfile, updateCompanyProfile } = useApp();
 
   const [displayName, setDisplayName] = useState(currentUser?.displayName || '');
   const [email] = useState(currentUser?.email || '');
   const [phone, setPhone] = useState(currentUser?.phone || '');
   
-  // Company details stored in local storage for invoices / documents
-  const [companyName, setCompanyName] = useState(() => {
-    try {
-      return localStorage.getItem('ramovia_company_name') || 'RAMOVIA Manutenzione Verde';
-    } catch {
-      return 'RAMOVIA Manutenzione Verde';
-    }
-  });
-
-  const [vatNumber, setVatNumber] = useState(() => {
-    try {
-      return localStorage.getItem('ramovia_vat_number') || '';
-    } catch {
-      return '';
-    }
-  });
-
-  const [address, setAddress] = useState(() => {
-    try {
-      return localStorage.getItem('ramovia_company_address') || '';
-    } catch {
-      return '';
-    }
-  });
+  const [companyName, setCompanyName] = useState(companyProfile.companyName || '');
+  const [vatNumber, setVatNumber] = useState(companyProfile.vatOrTaxCode || '');
+  const [address, setAddress] = useState(companyProfile.address || '');
 
   const [savedMsg, setSavedMsg] = useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      localStorage.setItem('ramovia_company_name', companyName.trim());
-      localStorage.setItem('ramovia_vat_number', vatNumber.trim());
-      localStorage.setItem('ramovia_company_address', address.trim());
-    } catch {
-      // ignore
-    }
+    await updateCompanyProfile({
+      ...companyProfile,
+      companyName: companyName.trim(),
+      vatOrTaxCode: vatNumber.trim(),
+      address: address.trim(),
+    });
     setSavedMsg(true);
     setTimeout(() => {
       setSavedMsg(false);

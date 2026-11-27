@@ -21,9 +21,11 @@ import {
   Settings,
 } from 'lucide-react';
 
+import { AppTab } from '../../types';
+
 interface HeaderProps {
-  activeTab: 'dashboard' | 'map' | 'calendar' | 'workers' | 'clients' | 'inventory' | 'reports' | 'naturando' | 'payments' | 'weather' | 'team';
-  onSelectTab: (tab: 'dashboard' | 'map' | 'calendar' | 'workers' | 'clients' | 'inventory' | 'reports' | 'naturando' | 'payments' | 'weather' | 'team') => void;
+  activeTab: AppTab;
+  onSelectTab: (tab: AppTab) => void;
   onOpenFirebaseModal?: () => void;
   isSidebarCollapsed?: boolean;
 }

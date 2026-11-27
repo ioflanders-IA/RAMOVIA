@@ -18,14 +18,16 @@ import {
   Sun,
   Moon,
   Laptop,
+  FileText,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { AppTab } from '../../types';
 
 interface HamburgerDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  activeTab: 'dashboard' | 'map' | 'calendar' | 'workers' | 'clients' | 'inventory' | 'reports' | 'naturando' | 'payments' | 'weather' | 'team';
-  onSelectTab: (tab: 'dashboard' | 'map' | 'calendar' | 'workers' | 'clients' | 'inventory' | 'reports' | 'naturando' | 'payments' | 'weather' | 'team') => void;
+  activeTab: AppTab;
+  onSelectTab: (tab: AppTab) => void;
   onOpenAccount: () => void;
   onOpenSettings: () => void;
   onOpenTeamModal: () => void;
@@ -45,7 +47,7 @@ export const HamburgerDrawer: React.FC<HamburgerDrawerProps> = ({
 
   if (!currentUser) return null;
 
-  const handleNavClick = (tab: 'dashboard' | 'map' | 'calendar' | 'workers' | 'clients' | 'inventory' | 'reports' | 'naturando' | 'payments' | 'weather' | 'team') => {
+  const handleNavClick = (tab: AppTab) => {
     onSelectTab(tab);
     onClose();
   };
@@ -270,6 +272,20 @@ export const HamburgerDrawer: React.FC<HamburgerDrawerProps> = ({
                       €
                     </div>
                     <span>Pagamenti & Finanze</span>
+                  </button>
+                )}
+
+                {currentUser.role === 'admin' && (
+                  <button
+                    onClick={() => handleNavClick('quotes')}
+                    className={`w-full p-[7px] px-3 rounded-[7px] flex items-center gap-[7px] transition-colors ${
+                      activeTab === 'quotes'
+                        ? 'bg-emerald-950 text-white dark:bg-emerald-800'
+                        : 'bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    <FileText className="w-4 h-4 text-teal-500 shrink-0" />
+                    <span>Preventivi</span>
                   </button>
                 )}
 

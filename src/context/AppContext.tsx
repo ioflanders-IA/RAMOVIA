@@ -14,6 +14,8 @@ import {
   WorkedDay,
   JobCostItem,
   EquipmentMaintenanceRecord,
+  Quote,
+  CompanyProfile,
 } from '../types';
 
 export interface MaintenanceRecordPayload {
@@ -55,6 +57,8 @@ interface AppContextType {
   expenses: ExpenseRecord[];
   payouts: WorkerPayout[];
   workedDays: WorkedDay[];
+  quotes: Quote[];
+  companyProfile: CompanyProfile;
   shoppingList: ShoppingListItem[];
   loadingAuth: boolean;
   loginWithGoogle: (preferredRole?: UserRole) => Promise<{ success: boolean; error?: string; unauthorizedDomain?: string }>;
@@ -73,7 +77,7 @@ interface AppContextType {
   updateClient: (client: Client) => Promise<void>;
   deleteClient: (id: string) => Promise<void>;
   // Jobs
-  addJob: (jobData: Omit<Job, 'id'>) => Promise<void>;
+  addJob: (jobData: Omit<Job, 'id'>) => Promise<string>;
   updateJob: (job: Job) => Promise<void>;
   deleteJob: (id: string) => Promise<void>;
   startJob: (id: string) => Promise<void>;
@@ -101,6 +105,11 @@ interface AppContextType {
   recordWorkerPayout: (payoutData: Omit<WorkerPayout, 'id' | 'createdAt'>) => Promise<void>;
   updateWorkerPayout: (payout: WorkerPayout) => Promise<void>;
   deleteWorkerPayout: (id: string) => Promise<void>;
+  // Quotes (Preventivi) & Company Profile
+  addQuote: (quoteData: Omit<Quote, 'id' | 'createdAt' | 'updatedAt'>) => Promise<Quote>;
+  updateQuote: (quote: Quote) => Promise<void>;
+  deleteQuote: (id: string) => Promise<void>;
+  updateCompanyProfile: (profile: CompanyProfile) => Promise<void>;
   // Red Days (Giornate rosse per meteo o imprevisti)
   redDays: string[];
   toggleRedDay: (dateISO: string) => Promise<void>;
@@ -119,6 +128,18 @@ const STORAGE_KEYS = {
   PAYOUTS: 'ramovia_payouts_v3',
   WORKED_DAYS: 'ramovia_worked_days_v3',
   RED_DAYS: 'ramovia_red_days_v3',
+  QUOTES: 'ramovia_quotes_v1',
+  COMPANY_PROFILE: 'ramovia_company_profile_v1',
+};
+
+const EMPTY_COMPANY_PROFILE: CompanyProfile = {
+  companyName: '',
+  address: '',
+  vatOrTaxCode: '',
+  phone: '',
+  email: '',
+  pec: '',
+  iban: '',
 };
 
 // Initial Sample Data for Expenses if empty
@@ -529,6 +550,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
+  const [quotes, setQuotes] = useState<Quote[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.QUOTES);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [companyProfile, setCompanyProfile] = useState<CompanyProfile>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.COMPANY_PROFILE);
+      if (saved) {
+        return { ...EMPTY_COMPANY_PROFILE, ...JSON.parse(saved) };
+      }
+      return {
+        ...EMPTY_COMPANY_PROFILE,
+        companyName: localStorage.getItem('ramovia_company_name') || '',
+        vatOrTaxCode: localStorage.getItem('ramovia_vat_number') || '',
+        address: localStorage.getItem('ramovia_company_address') || '',
+      };
+    } catch {
+      return { ...EMPTY_COMPANY_PROFILE };
+    }
+  });
+
   // Save current user whenever changed
   useEffect(() => {
     try {
@@ -817,6 +864,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (err) => console.warn('red_days snapshot error:', err)
     );
 
+    // QUOTES LISTENER (Preventivi)
+    const unsubQuotes = onSnapshot(
+      collection(db, 'quotes'),
+      (snap) => {
+        const docs = snap.docs
+          .map((d) => ({ ...d.data(), id: d.id } as Quote))
+          .sort((a, b) => (b.date || b.createdAt || '').localeCompare(a.date || a.createdAt || ''));
+        setQuotes(docs);
+        try {
+          localStorage.setItem(STORAGE_KEYS.QUOTES, JSON.stringify(docs));
+        } catch (e) {
+          console.warn(e);
+        }
+      },
+      (err) => console.warn('quotes snapshot error:', err)
+    );
+
+    // COMPANY PROFILE LISTENER (Dati Aziendali)
+    const unsubCompanyProfile = onSnapshot(
+      doc(db, 'company_settings', 'profile'),
+      (snap) => {
+        if (snap.exists()) {
+          const merged: CompanyProfile = {
+            ...EMPTY_COMPANY_PROFILE,
+            ...(snap.data() as Partial<CompanyProfile>),
+          };
+          setCompanyProfile(merged);
+          try {
+            localStorage.setItem(STORAGE_KEYS.COMPANY_PROFILE, JSON.stringify(merged));
+            localStorage.setItem('ramovia_company_name', merged.companyName);
+            localStorage.setItem('ramovia_vat_number', merged.vatOrTaxCode);
+            localStorage.setItem('ramovia_company_address', merged.address);
+          } catch (e) {
+            console.warn(e);
+          }
+        }
+      },
+      (err) => console.warn('company_settings snapshot error:', err)
+    );
+
     return () => {
       unsubClients();
       unsubJobs();
@@ -827,6 +914,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubWorkedDays();
       unsubUsers();
       unsubRedDays();
+      unsubQuotes();
+      unsubCompanyProfile();
     };
   }, []);
 
@@ -1546,6 +1635,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('Firestore setDoc job error:', err);
       }
     }
+    return id;
   };
 
   const updateJob = async (updated: Job) => {
@@ -2320,6 +2410,115 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const shoppingList = calculateShoppingList();
 
+  // QUOTES (PREVENTIVI) MANAGEMENT
+  const addQuote = async (quoteData: Omit<Quote, 'id' | 'createdAt' | 'updatedAt'>): Promise<Quote> => {
+    const id = `quote_${Date.now()}`;
+    const now = new Date().toISOString();
+    const newQuote: Quote = {
+      ...quoteData,
+      id,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setQuotes((prev) => {
+      const next = [newQuote, ...prev.filter((q) => q.id !== id)];
+      try {
+        localStorage.setItem(STORAGE_KEYS.QUOTES, JSON.stringify(next));
+      } catch (e) {
+        console.warn(e);
+      }
+      return next;
+    });
+
+    if (db) {
+      try {
+        await setDoc(doc(db, 'quotes', id), sanitizeForFirestore(newQuote));
+      } catch (err) {
+        console.warn('Firestore setDoc quote error:', err);
+      }
+    }
+
+    return newQuote;
+  };
+
+  const updateQuote = async (updated: Quote): Promise<void> => {
+    const stamped: Quote = {
+      ...updated,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setQuotes((prev) => {
+      const next = prev.map((q) => (q.id === stamped.id ? stamped : q));
+      try {
+        localStorage.setItem(STORAGE_KEYS.QUOTES, JSON.stringify(next));
+      } catch (e) {
+        console.warn(e);
+      }
+      return next;
+    });
+
+    if (db) {
+      try {
+        await setDoc(doc(db, 'quotes', stamped.id), sanitizeForFirestore(stamped), { merge: true });
+      } catch (err) {
+        console.warn('Firestore setDoc quote update error:', err);
+      }
+    }
+  };
+
+  const deleteQuote = async (id: string): Promise<void> => {
+    setQuotes((prev) => {
+      const next = prev.filter((q) => q.id !== id);
+      try {
+        localStorage.setItem(STORAGE_KEYS.QUOTES, JSON.stringify(next));
+      } catch (e) {
+        console.warn(e);
+      }
+      return next;
+    });
+
+    if (db) {
+      try {
+        await deleteDoc(doc(db, 'quotes', id));
+      } catch (err) {
+        console.warn('Firestore deleteDoc quote error:', err);
+      }
+    }
+  };
+
+  const updateCompanyProfile = async (profile: CompanyProfile): Promise<void> => {
+    const cleaned: CompanyProfile = {
+      companyName: (profile.companyName || '').trim(),
+      address: (profile.address || '').trim(),
+      vatOrTaxCode: (profile.vatOrTaxCode || '').trim(),
+      phone: (profile.phone || '').trim(),
+      email: (profile.email || '').trim(),
+      pec: (profile.pec || '').trim(),
+      iban: (profile.iban || '').trim(),
+    };
+
+    setCompanyProfile(cleaned);
+    try {
+      localStorage.setItem(STORAGE_KEYS.COMPANY_PROFILE, JSON.stringify(cleaned));
+      localStorage.setItem('ramovia_company_name', cleaned.companyName);
+      localStorage.setItem('ramovia_vat_number', cleaned.vatOrTaxCode);
+      localStorage.setItem('ramovia_company_address', cleaned.address);
+    } catch (e) {
+      console.warn(e);
+    }
+
+    if (db) {
+      try {
+        await setDoc(doc(db, 'company_settings', 'profile'), sanitizeForFirestore(cleaned), {
+          merge: true,
+        });
+      } catch (err) {
+        console.warn('Firestore setDoc company_settings error:', err);
+      }
+    }
+  };
+
   const clearAllData = () => {
     Object.values(STORAGE_KEYS).forEach((k) => {
       try {
@@ -2337,6 +2536,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setOperationalExpenses([]);
     setPayouts([]);
     setWorkedDays([]);
+    setQuotes([]);
   };
 
   return (
@@ -2351,6 +2551,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         expenses,
         payouts,
         workedDays,
+        quotes,
+        companyProfile,
         shoppingList,
         loadingAuth,
         loginWithGoogle,
@@ -2388,6 +2590,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         recordWorkerPayout,
         updateWorkerPayout,
         deleteWorkerPayout,
+        addQuote,
+        updateQuote,
+        deleteQuote,
+        updateCompanyProfile,
         redDays,
         toggleRedDay,
         isRedDay,

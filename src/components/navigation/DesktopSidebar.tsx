@@ -19,13 +19,15 @@ import {
   User,
   PanelLeftClose,
   PanelLeftOpen,
+  FileText,
 } from 'lucide-react';
 import { NotificationCenter } from '../common/NotificationCenter';
 import { NATURANDO_LOGO_URL, NATURANDO_ICON_SVG } from '../jobs/JobModal';
+import { AppTab } from '../../types';
 
 interface DesktopSidebarProps {
-  activeTab: 'dashboard' | 'map' | 'calendar' | 'workers' | 'clients' | 'inventory' | 'reports' | 'naturando' | 'payments' | 'weather' | 'team';
-  onSelectTab: (tab: 'dashboard' | 'map' | 'calendar' | 'workers' | 'clients' | 'inventory' | 'reports' | 'naturando' | 'payments' | 'weather' | 'team') => void;
+  activeTab: AppTab;
+  onSelectTab: (tab: AppTab) => void;
   onOpenAccount: () => void;
   onOpenSettings: () => void;
   onOpenTeamModal: () => void;
@@ -264,6 +266,22 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
             >
               <CreditCard className="w-4 h-4 text-emerald-500 shrink-0" />
               {!isCollapsed && <span className="truncate">Pagamenti</span>}
+            </button>
+
+            {/* Preventivi */}
+            <button
+              onClick={() => onSelectTab('quotes')}
+              title="Preventivi"
+              className={`w-full flex items-center gap-[7px] p-[7px] rounded-[7px] text-xs font-bold transition-colors cursor-pointer ${
+                isCollapsed ? 'justify-center' : 'px-2.5 text-left'
+              } ${
+                activeTab === 'quotes'
+                  ? 'bg-emerald-950 text-white dark:bg-emerald-800'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <FileText className="w-4 h-4 text-teal-500 shrink-0" />
+              {!isCollapsed && <span className="truncate">Preventivi</span>}
             </button>
 
             {/* Meteo Cantieri */}

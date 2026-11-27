@@ -8,10 +8,12 @@ import { ClientsView } from './components/clients/ClientsView';
 import { InventoryView } from './components/inventory/InventoryView';
 import { ReportsHub } from './components/report/ReportsHub';
 import { PaymentsView } from './components/payments/PaymentsView';
+import { QuotesView } from './components/quotes/QuotesView';
 import { NaturandoView } from './components/naturando/NaturandoView';
 import { WorkersView } from './components/workers/WorkersView';
 import { WeatherView } from './components/weather/WeatherView';
 import { WorkerView } from './components/worker/WorkerView';
+import { AppTab } from './types';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { WorkerPendingScreen } from './components/worker/WorkerPendingScreen';
 import { DesktopSidebar } from './components/navigation/DesktopSidebar';
@@ -48,9 +50,7 @@ const MainAppContent: React.FC = () => {
     };
   }, []);
 
-  const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'map' | 'calendar' | 'workers' | 'clients' | 'inventory' | 'reports' | 'naturando' | 'payments' | 'weather' | 'team'
-  >('dashboard');
+  const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
 
   const [hamburgerOpen, setHamburgerOpen] = useState(false);
   const [showFirebaseModal, setShowFirebaseModal] = useState(false);
@@ -124,8 +124,12 @@ const MainAppContent: React.FC = () => {
         </div>
       )}
 
-      {/* Main Content Viewport with strict 7px spacing and desktop sidebar offset */}
-      <main className={`flex-1 max-w-7xl w-full mx-auto p-[7px] pb-24 md:pb-[7px] space-y-[7px] transition-all duration-200 ${
+      {/* Main Content Viewport with strict 7px spacing (5px on Preventivi) and desktop sidebar offset */}
+      <main className={`flex-1 max-w-7xl w-full mx-auto transition-all duration-200 ${
+        activeTab === 'quotes'
+          ? 'p-[5px] pb-24 md:pb-[5px] space-y-[5px]'
+          : 'p-[7px] pb-24 md:pb-[7px] space-y-[7px]'
+      } ${
         isSidebarCollapsed ? 'md:pl-[60px]' : 'md:pl-[210px]'
       }`}>
         {currentUser.role === 'admin' ? (
@@ -147,6 +151,7 @@ const MainAppContent: React.FC = () => {
             {activeTab === 'reports' && <ReportsHub />}
             {activeTab === 'naturando' && <NaturandoView />}
             {activeTab === 'payments' && <PaymentsView />}
+            {activeTab === 'quotes' && <QuotesView />}
           </>
         ) : (
           /* WORKER VIEW - Mobile-First & Isolated */

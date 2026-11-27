@@ -9,6 +9,7 @@ import { ManualMaintenanceModal } from '../inventory/ManualMaintenanceModal';
 
 interface JobModalProps {
   job?: Job | null;
+  initialValues?: Partial<Job> | null;
   initialDate?: string;
   onClose: () => void;
   onSave: (jobData: any) => void;
@@ -37,8 +38,9 @@ export const NATURANDO_ICON_SVG =
 export const NATURANDO_COMPLETE_SVG =
   'https://www.iofall.it/Public%20Image/Ramovianatur%20complete.svg';
 
-export const JobModal: React.FC<JobModalProps> = ({ job, initialDate, onClose, onSave }) => {
+export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialDate, onClose, onSave }) => {
   const { clients, users, inventory, currentUser } = useApp();
+  const seed = job || initialValues || null;
 
   // Lista di tutti gli esecutori selezionabili, includendo sempre l'utente corrente in prima posizione e senza doppioni
   const availableWorkers = useMemo(() => {
@@ -109,7 +111,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialDate, onClose, o
     return list;
   }, [users, currentUser]);
 
-  const [clientId, setClientId] = useState<string>(job?.clientId || clients[0]?.id || '');
+  const [clientId, setClientId] = useState<string>(seed?.clientId || clients[0]?.id || '');
   
   // Support multiple assigned workers (squadra di lavoro)
   const [assignedWorkerIds, setAssignedWorkerIds] = useState<string[]>(() => {
@@ -136,9 +138,9 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialDate, onClose, o
   };
 
   const [date, setDate] = useState<string>(
-    job?.date || initialDate || formatLocalDate(new Date())
+    seed?.date || initialDate || formatLocalDate(new Date())
   );
-  const [timeSlot, setTimeSlot] = useState<string>(job?.timeSlot || '08:30 - 12:30');
+  const [timeSlot, setTimeSlot] = useState<string>(seed?.timeSlot || '08:30 - 12:30');
   const [status, setStatus] = useState<JobStatus>(() => {
     if (!job) return 'scheduled';
     if (Array.isArray(job.plannedDates) && job.plannedDates.length > 1) {
@@ -152,17 +154,17 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialDate, onClose, o
     }
     return job.status || 'scheduled';
   });
-  const [title, setTitle] = useState<string>(job?.title || '');
-  const [description, setDescription] = useState<string>(job?.description || '');
-  const [notes, setNotes] = useState<string>(job?.notes || '');
+  const [title, setTitle] = useState<string>(seed?.title || '');
+  const [description, setDescription] = useState<string>(seed?.description || '');
+  const [notes, setNotes] = useState<string>(seed?.notes || '');
 
   // Financial State
-  const [price, setPrice] = useState<number>(job?.price || 150);
+  const [price, setPrice] = useState<number>(seed?.price ?? 150);
   const [paymentStatus, setPaymentStatus] = useState<JobPaymentStatus>(
-    job?.paymentStatus || 'unpaid'
+    seed?.paymentStatus || 'unpaid'
   );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() => {
-    const raw = job?.paymentMethod as any;
+    const raw = seed?.paymentMethod as any;
     if (raw === 'pos') return 'pos_carta';
     if (raw === 'riba') return 'riba_30_60';
     if (raw === 'bonifico' || raw === 'contanti' || raw === 'pos_carta' || raw === 'assegno' || raw === 'riba_30_60' || raw === 'altro') {
