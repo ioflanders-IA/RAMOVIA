@@ -313,7 +313,7 @@ export interface WorkedDay {
 // QUOTES (PREVENTIVI) & COMPANY PROFILE
 export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected' | 'expired';
 
-export type QuotePricingMode = 'lump_sum' | 'per_sqm';
+export type QuotePricingMode = 'lump_sum' | 'per_sqm' | 'unit_price';
 
 export type QuoteDiscountType = 'none' | 'amount' | 'percent';
 
@@ -323,8 +323,8 @@ export interface QuoteLineItem {
   id: string;
   description: string;
   pricingMode: QuotePricingMode;
-  quantity?: number; // Superficie in mq quando pricingMode === 'per_sqm'
-  unitPrice: number; // Importo a corpo o prezzo €/mq
+  quantity?: number; // Superficie in mq (per_sqm) o quantità (unit_price)
+  unitPrice: number; // Importo a corpo, prezzo €/mq o prezzo unitario
   total: number;
 }
 

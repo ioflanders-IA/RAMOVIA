@@ -25,6 +25,7 @@ import {
 import { generateQuotePdf } from '../../utils/quotePdfGenerator';
 import { getClientColor } from '../../utils/clientColors';
 import { QuoteEditorPage } from './QuoteEditorPage';
+import { QuotePreviewPage } from './QuotePreviewPage';
 import { CompanyProfileModal } from './CompanyProfileModal';
 import { JobModal } from '../jobs/JobModal';
 
@@ -45,10 +46,16 @@ export const QuotesView: React.FC = () => {
 
   const [isCreatingQuote, setIsCreatingQuote] = useState<boolean>(false);
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null);
+  const [viewingQuoteId, setViewingQuoteId] = useState<string | null>(null);
   const [showCompanyModal, setShowCompanyModal] = useState<boolean>(false);
   const [quoteToDelete, setQuoteToDelete] = useState<Quote | null>(null);
   const [convertingQuote, setConvertingQuote] = useState<Quote | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const viewingQuote = useMemo(
+    () => (viewingQuoteId ? quotes.find((q) => q.id === viewingQuoteId) || null : null),
+    [quotes, viewingQuoteId]
+  );
 
   const clientMap = useMemo(() => {
     const map = new Map<string, (typeof clients)[number]>();
@@ -163,6 +170,34 @@ export const QuotesView: React.FC = () => {
           setEditingQuote(null);
         }}
       />
+    );
+  }
+
+  if (viewingQuote) {
+    return (
+      <>
+        <QuotePreviewPage
+          quote={viewingQuote}
+          onBack={() => setViewingQuoteId(null)}
+          onEdit={() => setEditingQuote(viewingQuote)}
+          onConvertToJob={() => setConvertingQuote(viewingQuote)}
+        />
+        {convertingQuote && (
+          <JobModal
+            job={null}
+            initialValues={buildJobPrefillFromQuote(convertingQuote)}
+            onClose={() => setConvertingQuote(null)}
+            onSave={async (jobData) => {
+              const createdJobId = await addJob(jobData);
+              await updateQuote({
+                ...convertingQuote,
+                convertedJobId: createdJobId,
+              });
+              setConvertingQuote(null);
+            }}
+          />
+        )}
+      </>
     );
   }
 
@@ -313,7 +348,8 @@ export const QuotesView: React.FC = () => {
             return (
               <div
                 key={quote.id}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[7px] p-[5px] shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 transition-colors space-y-[5px]"
+                onClick={() => setViewingQuoteId(quote.id)}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[7px] p-[5px] shadow-2xs hover:border-emerald-400/70 dark:hover:border-emerald-700/70 transition-colors space-y-[5px] cursor-pointer"
               >
                 {/* Top row: Client + Number + Price + Status */}
                 <div className="flex items-start justify-between gap-[5px]">
@@ -343,13 +379,9 @@ export const QuotesView: React.FC = () => {
                           style={{ backgroundColor: clientColor }}
                         />
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setEditingQuote(quote)}
-                        className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 hover:text-emerald-700 dark:hover:text-emerald-400 truncate text-left cursor-pointer"
-                      >
+                      <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 truncate text-left">
                         {quote.clientName}
-                      </button>
+                      </span>
                     </div>
 
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-[5px] gap-y-0.5">
@@ -380,6 +412,7 @@ export const QuotesView: React.FC = () => {
 
                     <select
                       value={quote.status}
+                      onClick={(e) => e.stopPropagation()}
                       onChange={(e) => handleStatusChange(quote, e.target.value as QuoteStatus)}
                       className={`px-2 py-0.5 rounded-[5px] border text-[10px] font-bold uppercase tracking-wider cursor-pointer focus:outline-none ${statusMeta.badgeClass}`}
                       aria-label="Stato preventivo"
@@ -399,7 +432,10 @@ export const QuotesView: React.FC = () => {
                     {quote.status === 'accepted' && (
                       <button
                         type="button"
-                        onClick={() => setConvertingQuote(quote)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConvertingQuote(quote);
+                        }}
                         className="px-2.5 py-1 rounded-[5px] bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-[5px] transition-colors cursor-pointer"
                       >
                         <CalendarPlus className="w-3.5 h-3.5" />
@@ -419,7 +455,10 @@ export const QuotesView: React.FC = () => {
                   <div className="flex items-center gap-[5px] ml-auto">
                     <button
                       type="button"
-                      onClick={() => setEditingQuote(quote)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingQuote(quote);
+                      }}
                       className="px-2 py-1 rounded-[5px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold flex items-center gap-[5px] transition-colors cursor-pointer"
                       title="Modifica preventivo"
                     >
@@ -429,7 +468,10 @@ export const QuotesView: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => handleDownloadPdf(quote)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDownloadPdf(quote);
+                      }}
                       disabled={downloadingId === quote.id}
                       className="px-2 py-1 rounded-[5px] bg-slate-900 hover:bg-slate-800 dark:bg-emerald-900/70 dark:hover:bg-emerald-800 text-white text-[11px] font-bold flex items-center gap-[5px] transition-colors cursor-pointer disabled:opacity-60"
                       title="Salva in PDF"
@@ -440,7 +482,10 @@ export const QuotesView: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => handleDuplicate(quote)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDuplicate(quote);
+                      }}
                       className="p-1.5 rounded-[5px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
                       title="Duplica preventivo"
                     >
@@ -449,7 +494,10 @@ export const QuotesView: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => setQuoteToDelete(quote)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setQuoteToDelete(quote);
+                      }}
                       className="p-1.5 rounded-[5px] bg-slate-100 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 transition-colors cursor-pointer"
                       title="Elimina preventivo"
                     >

@@ -71,7 +71,7 @@ export function roundMoney(val: number): number {
 
 export function calculateLineItemTotal(item: Pick<QuoteLineItem, 'pricingMode' | 'quantity' | 'unitPrice'>): number {
   const unitPrice = Number(item.unitPrice) || 0;
-  if (item.pricingMode === 'per_sqm') {
+  if (item.pricingMode === 'per_sqm' || item.pricingMode === 'unit_price') {
     const qty = Number(item.quantity) || 0;
     return roundMoney(Math.max(0, qty) * Math.max(0, unitPrice));
   }
@@ -182,6 +182,9 @@ export function buildJobPrefillFromQuote(quote: Quote): Partial<Job> {
     .map((item) => {
       if (item.pricingMode === 'per_sqm') {
         return `- ${item.description.trim()} (${item.quantity || 0} mq × € ${formatCurrencyIT(item.unitPrice)}/mq = € ${formatCurrencyIT(item.total)})`;
+      }
+      if (item.pricingMode === 'unit_price') {
+        return `- ${item.description.trim()} (${item.quantity || 0} × € ${formatCurrencyIT(item.unitPrice)} = € ${formatCurrencyIT(item.total)})`;
       }
       return `- ${item.description.trim()} (A corpo: € ${formatCurrencyIT(item.total)})`;
     });

@@ -319,14 +319,18 @@ export async function generateQuotePdf(quote: Quote, companyProfile: CompanyProf
     const modeLabel =
       item.pricingMode === 'per_sqm'
         ? `${Number(item.quantity || 0).toLocaleString('it-IT')} mq`
-        : 'A corpo';
+        : item.pricingMode === 'unit_price'
+          ? `Qtà ${Number(item.quantity || 0).toLocaleString('it-IT')}`
+          : 'A corpo';
     pdf.text(modeLabel, colModeX + 2, y + 4.8);
 
     // Unit Price
     const unitLabel =
       item.pricingMode === 'per_sqm'
         ? `€ ${formatCurrencyIT(item.unitPrice)}/mq`
-        : '—';
+        : item.pricingMode === 'unit_price'
+          ? `€ ${formatCurrencyIT(item.unitPrice)}`
+          : '—';
     pdf.text(unitLabel, colUnitX + colUnitW - 2, y + 4.8, { align: 'right' });
 
     // Line Total

@@ -13,6 +13,7 @@ import {
   Percent,
   Euro,
   FileText,
+  Hash,
 } from 'lucide-react';
 import {
   Client,
@@ -47,7 +48,7 @@ const createEmptyItem = (mode: QuotePricingMode = 'lump_sum'): QuoteLineItem => 
   id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
   description: '',
   pricingMode: mode,
-  quantity: mode === 'per_sqm' ? 0 : undefined,
+  quantity: mode === 'per_sqm' ? 0 : mode === 'unit_price' ? 1 : undefined,
   unitPrice: 0,
   total: 0,
 });
@@ -199,6 +200,8 @@ export const QuoteEditorPage: React.FC<QuoteEditorPageProps> = ({
         const merged: QuoteLineItem = { ...item, ...patch };
         if (patch.pricingMode === 'per_sqm' && (merged.quantity === undefined || merged.quantity === 0)) {
           merged.quantity = clientSquareMeters || 0;
+        } else if (patch.pricingMode === 'unit_price' && (merged.quantity === undefined || merged.quantity === 0)) {
+          merged.quantity = 1;
         }
         merged.total = calculateLineItemTotal(merged);
         return merged;
@@ -626,14 +629,14 @@ export const QuoteEditorPage: React.FC<QuoteEditorPageProps> = ({
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Voci Preventivo ({items.length})
           </span>
-          <div className="flex items-center gap-[5px]">
+          <div className="flex flex-wrap items-center gap-[5px]">
             <button
               type="button"
               onClick={() => addItem('lump_sum')}
               className="px-2 py-1 rounded-[5px] bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[11px] flex items-center gap-[5px] cursor-pointer transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Voce a corpo</span>
+              <span>A corpo</span>
             </button>
             <button
               type="button"
@@ -641,7 +644,15 @@ export const QuoteEditorPage: React.FC<QuoteEditorPageProps> = ({
               className="px-2 py-1 rounded-[5px] bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold text-[11px] flex items-center gap-[5px] cursor-pointer transition-colors"
             >
               <Ruler className="w-3.5 h-3.5" />
-              <span>Voce al mq</span>
+              <span>Al mq</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => addItem('unit_price')}
+              className="px-2 py-1 rounded-[5px] bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold text-[11px] flex items-center gap-[5px] cursor-pointer transition-colors"
+            >
+              <Hash className="w-3.5 h-3.5" />
+              <span>Prezzo unitario</span>
             </button>
           </div>
         </div>
@@ -676,7 +687,7 @@ export const QuoteEditorPage: React.FC<QuoteEditorPageProps> = ({
                     <button
                       type="button"
                       onClick={() => updateItem(item.id, { pricingMode: 'lump_sum' })}
-                      className={`px-2 py-1 rounded-[4px] text-[10px] font-bold transition-colors cursor-pointer ${
+                      className={`px-2 py-1 rounded-[4px] text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                         item.pricingMode === 'lump_sum'
                           ? 'bg-emerald-700 text-white'
                           : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -687,13 +698,24 @@ export const QuoteEditorPage: React.FC<QuoteEditorPageProps> = ({
                     <button
                       type="button"
                       onClick={() => updateItem(item.id, { pricingMode: 'per_sqm' })}
-                      className={`px-2 py-1 rounded-[4px] text-[10px] font-bold transition-colors cursor-pointer ${
+                      className={`px-2 py-1 rounded-[4px] text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                         item.pricingMode === 'per_sqm'
                           ? 'bg-emerald-700 text-white'
                           : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                     >
                       Al mq
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateItem(item.id, { pricingMode: 'unit_price' })}
+                      className={`px-2 py-1 rounded-[4px] text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        item.pricingMode === 'unit_price'
+                          ? 'bg-emerald-700 text-white'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      Prezzo unitario
                     </button>
                   </div>
                 </div>
@@ -754,6 +776,50 @@ export const QuoteEditorPage: React.FC<QuoteEditorPageProps> = ({
                             className="w-20 p-[5px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[5px] font-mono tabular-nums text-xs text-right focus:outline-none focus:border-emerald-600"
                           />
                           <span className="text-[10px] font-semibold text-slate-500">€/mq</span>
+                        </div>
+                      </>
+                    ) : item.pricingMode === 'unit_price' ? (
+                      <>
+                        <div className="flex items-center gap-[5px]">
+                          <span className="text-[10px] font-semibold text-slate-500">€</span>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={item.unitPrice === 0 ? '' : item.unitPrice}
+                            onChange={(e) =>
+                              updateItem(item.id, {
+                                unitPrice: e.target.value === '' ? 0 : parseFloat(e.target.value),
+                              })
+                            }
+                            placeholder="Prezzo unit."
+                            className="w-24 p-[5px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[5px] font-mono tabular-nums text-xs text-right focus:outline-none focus:border-emerald-600"
+                          />
+                        </div>
+
+                        <span className="text-slate-400 text-xs">×</span>
+
+                        <div className="flex items-center gap-[5px]">
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={item.quantity === undefined || item.quantity === 0 ? '' : item.quantity}
+                            onChange={(e) =>
+                              updateItem(item.id, {
+                                quantity: e.target.value === '' ? 0 : parseFloat(e.target.value),
+                              })
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && isLast) {
+                                e.preventDefault();
+                                addItem('unit_price');
+                              }
+                            }}
+                            placeholder="Qtà"
+                            className="w-16 p-[5px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[5px] font-mono tabular-nums text-xs text-right focus:outline-none focus:border-emerald-600"
+                          />
+                          <span className="text-[10px] font-semibold text-slate-500">qtà</span>
                         </div>
                       </>
                     ) : (

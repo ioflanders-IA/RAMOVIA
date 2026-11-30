@@ -7,6 +7,7 @@ import { JobDetailViewModal } from '../jobs/JobDetailViewModal';
 import { JobCostManagerModal } from '../jobs/JobCostManagerModal';
 import { ManualMaintenanceModal } from '../inventory/ManualMaintenanceModal';
 import { QuoteEditorPage } from '../quotes/QuoteEditorPage';
+import { QuotePreviewPage } from '../quotes/QuotePreviewPage';
 import { FormattedNote } from '../common/FormattedNote';
 import { getRenamedCategoriesMap, getCanonicalCategoryKey } from '../../utils/categoryUtils';
 import {
@@ -389,8 +390,14 @@ export const ClientsView: React.FC = () => {
   const [showQuotesSection, setShowQuotesSection] = useState(false);
   const [creatingQuoteForClient, setCreatingQuoteForClient] = useState<Client | null>(null);
   const [editingClientQuote, setEditingClientQuote] = useState<Quote | null>(null);
+  const [viewingClientQuoteId, setViewingClientQuoteId] = useState<string | null>(null);
   const [convertingClientQuote, setConvertingClientQuote] = useState<Quote | null>(null);
   const [viewingJob, setViewingJob] = useState<Job | null>(null);
+
+  const viewingClientQuote = useMemo(
+    () => (viewingClientQuoteId ? quotes.find((q) => q.id === viewingClientQuoteId) || null : null),
+    [quotes, viewingClientQuoteId]
+  );
   const [expandedJobIds, setExpandedJobIds] = useState<Record<string, boolean>>({});
 
   const toggleJobExpanded = (jobId: string, e?: React.MouseEvent) => {
@@ -663,6 +670,36 @@ export const ClientsView: React.FC = () => {
           }}
         />
       </div>
+    );
+  }
+
+  if (viewingClientQuote) {
+    return (
+      <>
+        <div className="-m-[2px] md:ml-0">
+          <QuotePreviewPage
+            quote={viewingClientQuote}
+            onBack={() => setViewingClientQuoteId(null)}
+            onEdit={() => setEditingClientQuote(viewingClientQuote)}
+            onConvertToJob={() => setConvertingClientQuote(viewingClientQuote)}
+          />
+        </div>
+        {convertingClientQuote && (
+          <JobModal
+            job={null}
+            initialValues={buildJobPrefillFromQuote(convertingClientQuote)}
+            onClose={() => setConvertingClientQuote(null)}
+            onSave={async (jobData) => {
+              const createdJobId = await addJob(jobData);
+              await updateQuote({
+                ...convertingClientQuote,
+                convertedJobId: createdJobId,
+              });
+              setConvertingClientQuote(null);
+            }}
+          />
+        )}
+      </>
     );
   }
 
@@ -1539,7 +1576,8 @@ export const ClientsView: React.FC = () => {
                   return (
                     <div
                       key={q.id}
-                      className="p-2 rounded-[6px] border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 space-y-1.5 text-xs"
+                      onClick={() => setViewingClientQuoteId(q.id)}
+                      className="p-2 rounded-[6px] border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 hover:border-emerald-400/70 dark:hover:border-emerald-700/70 transition-colors space-y-1.5 text-xs cursor-pointer"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -1569,6 +1607,7 @@ export const ClientsView: React.FC = () => {
                           </span>
                           <select
                             value={q.status}
+                            onClick={(e) => e.stopPropagation()}
                             onChange={(e) => updateQuote({ ...q, status: e.target.value as QuoteStatus })}
                             className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold uppercase cursor-pointer focus:outline-none ${statusMeta.badgeClass}`}
                           >
@@ -1589,7 +1628,10 @@ export const ClientsView: React.FC = () => {
                         {q.status === 'accepted' && (
                           <button
                             type="button"
-                            onClick={() => setConvertingClientQuote(q)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConvertingClientQuote(q);
+                            }}
                             className="px-2 py-1 rounded-[5px] bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer mr-auto"
                           >
                             <CalendarPlus className="w-3 h-3" />
@@ -1598,15 +1640,21 @@ export const ClientsView: React.FC = () => {
                         )}
                         <button
                           type="button"
-                          onClick={() => setEditingClientQuote(q)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingClientQuote(q);
+                          }}
                           className="px-2 py-1 rounded-[5px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
                         >
                           <Edit2 className="w-3 h-3" />
-                          <span>Apri</span>
+                          <span>Modifica</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => generateQuotePdf(q, companyProfile)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            generateQuotePdf(q, companyProfile);
+                          }}
                           className="px-2 py-1 rounded-[5px] bg-slate-900 dark:bg-emerald-900/70 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <FileDown className="w-3 h-3" />
