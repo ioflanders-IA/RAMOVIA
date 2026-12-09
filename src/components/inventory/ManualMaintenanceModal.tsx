@@ -97,13 +97,13 @@ export const ManualMaintenanceModal: React.FC<ManualMaintenanceModalProps> = ({
       }}
     >
       <div
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[7px] max-w-lg w-full p-2.5 sm:p-3 space-y-[3px] shadow-2xl max-h-[92vh] overflow-y-auto"
+        className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 rounded-[7px] max-w-lg w-full p-2.5 sm:p-3 space-y-[3px] shadow-2xl max-h-[92vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="bg-slate-900 text-white p-2 px-3 rounded-[6px] flex items-center justify-between">
+        <div className="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-800 p-2 px-3 rounded-[6px] flex items-center justify-between">
           <div className="flex items-center gap-2 min-w-0">
-            <Wrench className="w-4 h-4 text-amber-400 shrink-0" />
+            <Wrench className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
             <h3 className="font-bold text-xs truncate">
               {activeEquipment ? `Manutenzione: ${activeEquipment.name}` : 'Registra Manutenzione Attrezzatura'}
             </h3>
@@ -111,7 +111,7 @@ export const ManualMaintenanceModal: React.FC<ManualMaintenanceModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white p-1 shrink-0 cursor-pointer"
+            className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white p-1 shrink-0 cursor-pointer"
             title="Chiudi"
           >
             <X className="w-4 h-4" />

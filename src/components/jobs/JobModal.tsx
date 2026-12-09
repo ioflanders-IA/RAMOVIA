@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Job, JobStatus, JobPaymentStatus, MaterialRequirement, EquipmentRequirement, PaymentMethod, PaymentInstallment } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { X, Trash2, Package, Euro, User, UserCheck, Plus, Check, Repeat, Clock, AlertCircle, Calendar as CalendarIcon, Users, Wrench } from 'lucide-react';
+import { X, Trash2, Package, Euro, User, UserCheck, Plus, Check, Repeat, Clock, AlertCircle, Calendar as CalendarIcon, Users, Wrench, Search, MapPin } from 'lucide-react';
 import { formatLocalDate, parseLocalDate, formatItalianDate } from '../../utils/dateUtils';
 import { RichNoteBox } from '../common/RichNoteBox';
 import { getClientColor } from '../../utils/clientColors';
@@ -111,7 +111,25 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
     return list;
   }, [users, currentUser]);
 
-  const [clientId, setClientId] = useState<string>(seed?.clientId || clients[0]?.id || '');
+  const [clientId, setClientId] = useState<string>(seed?.clientId || '');
+  const [cantiereId, setCantiereId] = useState<string | undefined>(seed?.cantiereId);
+  const [cantiereName, setCantiereName] = useState<string | undefined>(seed?.cantiereName);
+  const [clientSearch, setClientSearch] = useState<string>(() => {
+    if (!seed?.clientId) return '';
+    const matchedClient = clients.find((c) => c.id === seed.clientId);
+    const baseName = matchedClient?.name || seed.clientName || '';
+    if (seed.cantiereId && matchedClient?.cantieri) {
+      const matchedSite = matchedClient.cantieri.find((s) => s.id === seed.cantiereId);
+      if (matchedSite) return `${baseName} — ${matchedSite.name}`;
+    }
+    if (seed.cantiereName) {
+      return `${baseName} — ${seed.cantiereName}`;
+    }
+    return baseName;
+  });
+  const [showClientPicker, setShowClientPicker] = useState<boolean>(false);
+  const [highlightedClientIdx, setHighlightedClientIdx] = useState<number>(0);
+  const [clientError, setClientError] = useState<string>('');
   
   // Support multiple assigned workers (squadra di lavoro)
   const [assignedWorkerIds, setAssignedWorkerIds] = useState<string[]>(() => {
@@ -280,7 +298,89 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
   const [selectedMatId, setSelectedMatId] = useState<string>('');
   const [selectedMatQty, setSelectedMatQty] = useState<number>(1);
 
+  const clientGardenOptions = useMemo(() => {
+    const list: Array<{
+      key: string;
+      clientId: string;
+      clientName: string;
+      cantiereId?: string;
+      cantiereName?: string;
+      address: string;
+      lat: number;
+      lng: number;
+      squareMeters?: number;
+      color: string;
+      phone?: string;
+      displayText: string;
+      searchText: string;
+    }> = [];
+
+    clients
+      .filter((c) => c.active !== false || c.id === clientId)
+      .forEach((c) => {
+        const color = getClientColor(c);
+        list.push({
+          key: `${c.id}__main`,
+          clientId: c.id,
+          clientName: c.name,
+          address: c.address,
+          lat: c.lat,
+          lng: c.lng,
+          squareMeters: c.gardenNotes?.squareMeters,
+          color,
+          phone: c.phone,
+          displayText: c.name,
+          searchText: `${c.name} ${c.address || ''} ${c.phone || ''}`.toLowerCase(),
+        });
+
+        if (Array.isArray(c.cantieri)) {
+          c.cantieri.forEach((site) => {
+            list.push({
+              key: `${c.id}__${site.id}`,
+              clientId: c.id,
+              clientName: c.name,
+              cantiereId: site.id,
+              cantiereName: site.name,
+              address: site.address || c.address,
+              lat: site.lat || c.lat,
+              lng: site.lng || c.lng,
+              squareMeters: site.gardenNotes?.squareMeters,
+              color,
+              phone: c.phone,
+              displayText: `${c.name} — ${site.name}`,
+              searchText: `${c.name} ${site.name} ${site.address || ''} ${c.address || ''} ${c.phone || ''}`.toLowerCase(),
+            });
+          });
+        }
+      });
+
+    return list;
+  }, [clients, clientId]);
+
+  const filteredClientOptions = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    if (!q) return clientGardenOptions;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return clientGardenOptions.filter((opt) =>
+      tokens.every((t) => opt.searchText.includes(t))
+    );
+  }, [clientGardenOptions, clientSearch]);
+
   const selectedClient = clients.find((c) => c.id === clientId);
+  const selectedCantiere =
+    selectedClient && cantiereId
+      ? selectedClient.cantieri?.find((s) => s.id === cantiereId)
+      : undefined;
+
+  const handleSelectClientOption = (opt: (typeof clientGardenOptions)[number]) => {
+    setClientId(opt.clientId);
+    setCantiereId(opt.cantiereId);
+    setCantiereName(opt.cantiereName);
+    setClientSearch(opt.displayText);
+    setShowClientPicker(false);
+    setHighlightedClientIdx(0);
+    setClientError('');
+  };
 
   const handleAddMaterial = () => {
     if (!selectedMatId) return;
@@ -361,7 +461,40 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedClient) return;
+    let resolvedClient = selectedClient;
+    let resolvedCantiereId = cantiereId;
+    let resolvedCantiereName = cantiereName;
+
+    if (!resolvedClient) {
+      const trimmed = clientSearch.trim().toLowerCase();
+      const exactMatch = trimmed
+        ? clientGardenOptions.find(
+            (o) =>
+              o.displayText.toLowerCase() === trimmed ||
+              o.clientName.toLowerCase() === trimmed ||
+              (o.cantiereName && o.cantiereName.toLowerCase() === trimmed)
+          )
+        : undefined;
+      if (exactMatch) {
+        resolvedClient = clients.find((c) => c.id === exactMatch.clientId);
+        resolvedCantiereId = exactMatch.cantiereId;
+        resolvedCantiereName = exactMatch.cantiereName;
+        setClientId(exactMatch.clientId);
+        setCantiereId(exactMatch.cantiereId);
+        setCantiereName(exactMatch.cantiereName);
+      }
+    }
+
+    if (!resolvedClient) {
+      setClientError('Seleziona un cliente o giardino salvato dall’elenco');
+      setShowClientPicker(true);
+      return;
+    }
+
+    const resolvedSite =
+      resolvedCantiereId && resolvedClient.cantieri
+        ? resolvedClient.cantieri.find((s) => s.id === resolvedCantiereId)
+        : undefined;
 
     // Resolve all assigned workers (squadra)
     const selectedWorkers = availableWorkers.filter((w) => assignedWorkerIds.includes(w.uid));
@@ -399,12 +532,14 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
     }
 
     onSave({
-      clientId: selectedClient.id,
-      clientName: selectedClient.name,
-      clientAddress: selectedClient.address,
-      clientPhone: selectedClient.phone,
-      lat: selectedClient.lat,
-      lng: selectedClient.lng,
+      clientId: resolvedClient.id,
+      clientName: resolvedClient.name,
+      clientAddress: resolvedSite?.address || resolvedClient.address,
+      cantiereId: resolvedSite?.id || resolvedCantiereId || undefined,
+      cantiereName: resolvedSite?.name || resolvedCantiereName || undefined,
+      clientPhone: resolvedClient.phone,
+      lat: resolvedSite?.lat || resolvedClient.lat,
+      lng: resolvedSite?.lng || resolvedClient.lng,
       assignedWorkerId: primaryWorker.uid,
       assignedWorkerName: combinedWorkerName,
       assignedWorkerIds: assignedWorkerIds.length > 0 ? assignedWorkerIds : [primaryWorker.uid],
@@ -443,13 +578,13 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
 
   const renderNaturandoCard = () => (
     <div
-      className={`p-2.5 rounded-[7px] border transition-all ${
+      className={`p-[5px] rounded-[7px] border transition-all ${
         isNaturando
           ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-500/80 shadow-2xs'
           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'
       }`}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-[5px]">
         <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
           Intervento per
         </span>
@@ -480,13 +615,13 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
       </div>
 
       {isNaturando && (
-        <div className="pt-2 mt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-2">
-          <div className="space-y-1">
+        <div className="pt-[5px] mt-[5px] border-t border-slate-200/80 dark:border-slate-700/80 space-y-[5px]">
+          <div className="space-y-[5px]">
             <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
               Importo da comunicare a Naturando (€) *
             </label>
             <div className="relative">
-              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">€</span>
+              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">€</span>
               <input
                 type="number"
                 min="0"
@@ -494,12 +629,12 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                 value={naturandoAmount || ''}
                 onChange={(e) => setNaturandoAmount(parseFloat(e.target.value) || 0)}
                 placeholder="es. 100"
-                className="w-full p-2 pl-6 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 focus:outline-emerald-600"
+                className="w-full p-[5px] pl-6 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 focus:outline-emerald-600"
               />
             </div>
           </div>
 
-          <div className="p-2 bg-emerald-50/90 dark:bg-emerald-950/40 rounded-[6px] border border-emerald-200 dark:border-emerald-800 flex items-center justify-between text-xs font-mono">
+          <div className="p-[5px] bg-emerald-50/90 dark:bg-emerald-950/40 rounded-[6px] border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-[5px] text-xs font-mono">
             <div>
               <span className="text-slate-500 dark:text-slate-400 text-[10px] block">
                 Da dare a Naturando ({naturandoPercentage}%):
@@ -523,24 +658,25 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
   );
 
   return (
-    <div className="fixed inset-0 z-[1000] bg-slate-900 text-slate-100 overflow-y-auto flex flex-col min-h-screen">
+    <div className="fixed inset-0 z-[1000] bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-y-auto flex flex-col min-h-screen">
       {/* Full Page Header Bar */}
-      <div className="sticky top-0 z-50 bg-slate-950 text-white p-[7px] px-3 border-b border-slate-800 flex items-center justify-between shrink-0 shadow-md">
-        <div className="flex items-center gap-2">
+      <div className="sticky top-0 z-50 bg-white dark:bg-slate-950 text-slate-900 dark:text-white p-[5px] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-[5px] shrink-0 shadow-xs dark:shadow-md">
+        <div className="flex items-center gap-[5px] min-w-0">
           <button
             type="button"
             onClick={onClose}
-            className="p-1 px-2.5 rounded-[7px] text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
+            className="p-[5px] px-2.5 rounded-[7px] text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold transition-colors cursor-pointer flex items-center gap-[5px] shrink-0"
           >
             ← Indietro
           </button>
-          <h2 className="text-sm font-bold pl-1">
+          <h2 className="text-sm font-bold pl-1 text-slate-900 dark:text-white truncate">
             {job ? 'Modifica Intervento' : 'Pianifica Nuovo Intervento'}
           </h2>
         </div>
         <button
+          type="button"
           onClick={onClose}
-          className="p-1.5 rounded-[7px] text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+          className="p-[5px] rounded-[7px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
           title="Chiudi"
         >
           <X className="w-5 h-5" />
@@ -548,61 +684,210 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
       </div>
 
       {/* Full Page Body */}
-      <div className="w-full max-w-3xl mx-auto p-3 space-y-[7px] flex-1 pb-16">
-        <form onSubmit={handleSubmit} className="space-y-[7px] text-xs text-slate-700 dark:text-slate-300">
+      <div className="w-full max-w-5xl mx-auto p-[5px] space-y-[5px] flex-1 pb-16">
+        <form onSubmit={handleSubmit} className="space-y-[5px] text-xs text-slate-700 dark:text-slate-300">
           
-          {/* Client Selection */}
-          <div className="space-y-[7px]">
+          {/* Client & Garden Autocomplete Selection */}
+          <div className="space-y-[5px]">
             {(() => {
-              const selectedClient = clients.find((c) => c.id === clientId);
               const selectedColor = selectedClient ? getClientColor(selectedClient) : undefined;
+              const badgeLabel = selectedClient
+                ? selectedCantiere
+                  ? `${selectedClient.name} · ${selectedCantiere.name}`
+                  : cantiereName
+                  ? `${selectedClient.name} · ${cantiereName}`
+                  : selectedClient.name
+                : null;
 
               return (
                 <>
-                  <div className="flex items-center justify-between">
-                    <label className="font-semibold text-slate-700 dark:text-slate-300 block">
-                      Committente / Cantiere *
+                  <div className="flex items-center justify-between gap-[5px]">
+                    <label className="font-semibold text-slate-800 dark:text-slate-300 block">
+                      Committente / Giardino *
                     </label>
-                    {selectedClient && selectedColor && (
-                      <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] bg-slate-800/80 border border-slate-700 text-[10px] font-bold">
-                        <span className="w-2 h-2 rounded-full shadow-2xs" style={{ backgroundColor: selectedColor }} />
-                        <span style={{ color: selectedColor }}>{selectedClient.name}</span>
+                    {selectedClient && selectedColor && badgeLabel && (
+                      <div className="flex items-center gap-[5px] px-[5px] py-0.5 rounded-[4px] bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-2xs text-[10px] font-bold max-w-[60%]">
+                        <span className="w-2 h-2 rounded-full shadow-2xs shrink-0" style={{ backgroundColor: selectedColor }} />
+                        <span className="truncate" style={{ color: selectedColor }}>{badgeLabel}</span>
                       </div>
                     )}
                   </div>
-                  <select
-                    required
-                    value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
-                    style={selectedColor ? { borderLeftColor: selectedColor, borderLeftWidth: '3.5px' } : undefined}
-                    className="w-full p-[7px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-emerald-600"
-                  >
-                    {clients
-                      .filter((c) => c.active !== false || c.id === clientId)
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} — {c.address} ({c.gardenNotes.squareMeters} mq)
-                        </option>
-                      ))}
-                  </select>
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={clientSearch}
+                      onFocus={() => {
+                        if (clientSearch.trim().length > 0 || !selectedClient) {
+                          setShowClientPicker(true);
+                        }
+                      }}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setClientSearch(val);
+                        setClientError('');
+                        setHighlightedClientIdx(0);
+                        const trimmedLower = val.trim().toLowerCase();
+                        const exact = trimmedLower
+                          ? clientGardenOptions.find((o) => o.displayText.toLowerCase() === trimmedLower)
+                          : undefined;
+                        if (exact) {
+                          setClientId(exact.clientId);
+                          setCantiereId(exact.cantiereId);
+                          setCantiereName(exact.cantiereName);
+                        } else {
+                          setClientId('');
+                          setCantiereId(undefined);
+                          setCantiereName(undefined);
+                        }
+                        setShowClientPicker(val.trim().length > 0);
+                      }}
+                      onKeyDown={(e) => {
+                        if (!showClientPicker && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                          setShowClientPicker(true);
+                          return;
+                        }
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          setHighlightedClientIdx((prev) =>
+                            filteredClientOptions.length > 0 ? Math.min(prev + 1, filteredClientOptions.length - 1) : 0
+                          );
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          setHighlightedClientIdx((prev) => Math.max(prev - 1, 0));
+                        } else if (e.key === 'Enter' && showClientPicker && filteredClientOptions.length > 0) {
+                          e.preventDefault();
+                          const target = filteredClientOptions[highlightedClientIdx] || filteredClientOptions[0];
+                          if (target) handleSelectClientOption(target);
+                        } else if (e.key === 'Escape') {
+                          setShowClientPicker(false);
+                        }
+                      }}
+                      placeholder="Digita nome cliente, giardino o indirizzo..."
+                      style={selectedColor ? { borderLeftColor: selectedColor, borderLeftWidth: '3.5px' } : undefined}
+                      className={`w-full p-[5px] pl-7 pr-7 bg-white dark:bg-slate-900 border rounded-[7px] text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-emerald-600 shadow-2xs ${
+                        clientError
+                          ? 'border-rose-500 dark:border-rose-500'
+                          : 'border-slate-300 dark:border-slate-700'
+                      }`}
+                    />
+
+                    {clientSearch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClientSearch('');
+                          setClientId('');
+                          setCantiereId(undefined);
+                          setCantiereName(undefined);
+                          setClientError('');
+                          setShowClientPicker(true);
+                        }}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                        title="Cancella e cerca un altro cliente o giardino"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    {showClientPicker && clientSearch.trim().length > 0 && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-30"
+                          onClick={() => setShowClientPicker(false)}
+                        />
+                        <div className="absolute left-0 right-0 top-full mt-[5px] z-40 max-h-60 overflow-y-auto rounded-[7px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl divide-y divide-slate-100 dark:divide-slate-800">
+                          {filteredClientOptions.length === 0 ? (
+                            <div className="p-[5px] text-center text-slate-500 dark:text-slate-400 text-[11px]">
+                              Nessun cliente o giardino salvato trovato
+                            </div>
+                          ) : (
+                            filteredClientOptions.map((opt, idx) => {
+                              const isHighlighted = idx === highlightedClientIdx;
+                              return (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  onClick={() => handleSelectClientOption(opt)}
+                                  className={`w-full p-[5px] text-left transition-colors cursor-pointer flex items-center justify-between gap-[5px] ${
+                                    isHighlighted
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/60'
+                                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/80'
+                                  }`}
+                                >
+                                  <div className="flex items-start gap-[5px] min-w-0">
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full mt-1 shrink-0 shadow-2xs"
+                                      style={{ backgroundColor: opt.color }}
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-slate-900 dark:text-slate-100 truncate flex items-center gap-[5px]">
+                                        <span className="truncate">{opt.clientName}</span>
+                                        {opt.cantiereName && (
+                                          <span className="px-1.5 py-0.2 rounded-[4px] bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold shrink-0 flex items-center gap-0.5">
+                                            <MapPin className="w-2.5 h-2.5" />
+                                            <span>{opt.cantiereName}</span>
+                                          </span>
+                                        )}
+                                      </div>
+                                      {opt.address && (
+                                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                          {opt.address}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {opt.squareMeters ? (
+                                    <span className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                                      {opt.squareMeters} mq
+                                    </span>
+                                  ) : null}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {clientError && (
+                    <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-[5px]">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{clientError}</span>
+                    </p>
+                  )}
+
+                  {selectedClient && (selectedCantiere?.address || selectedClient.address) && (
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-[5px] truncate">
+                      <MapPin className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <span className="truncate">
+                        {selectedCantiere?.address || selectedClient.address}
+                        {(selectedCantiere?.gardenNotes?.squareMeters ?? selectedClient.gardenNotes?.squareMeters)
+                          ? ` (${selectedCantiere?.gardenNotes?.squareMeters ?? selectedClient.gardenNotes?.squareMeters} mq)`
+                          : ''}
+                      </span>
+                    </div>
+                  )}
                 </>
               );
             })()}
           </div>
 
           {/* Operai Assegnati (supporto esecutori multipli / squadra) */}
-          <div className="space-y-1.5 bg-slate-50 dark:bg-slate-800/60 p-2 rounded-[7px] border border-slate-200 dark:border-slate-700">
-            <div className="flex items-center justify-between">
-              <label className="font-bold text-xs text-slate-800 dark:text-slate-200 flex items-center gap-1.5 uppercase tracking-wider">
+          <div className="space-y-[5px] bg-white dark:bg-slate-900 p-[5px] rounded-[7px] border border-slate-200 dark:border-slate-800 shadow-2xs">
+            <div className="flex items-center justify-between gap-[5px]">
+              <label className="font-bold text-xs text-slate-800 dark:text-slate-200 flex items-center gap-[5px] uppercase tracking-wider">
                 <Users className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>OPERAI ASSEGNATI ({assignedWorkerIds.length}) *</span>
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-[5px]">
                 {currentUser && !assignedWorkerIds.includes(currentUser.uid) && (
                   <button
                     type="button"
                     onClick={() => toggleWorkerSelection(currentUser.uid)}
-                    className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold hover:underline cursor-pointer flex items-center gap-1"
+                    className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold hover:underline cursor-pointer flex items-center gap-[5px]"
                     title="Aggiungi me stesso alla squadra"
                   >
                     <UserCheck className="w-3 h-3" />
@@ -626,7 +911,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
             </div>
 
             {/* Chips operai con selezione multipla (tocca per aggiungere/togliere) */}
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
+            <div className="flex flex-wrap gap-[5px]">
               {availableWorkers.map((w) => {
                 const isSelected = assignedWorkerIds.includes(w.uid);
                 return (
@@ -634,10 +919,10 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                     key={w.uid}
                     type="button"
                     onClick={() => toggleWorkerSelection(w.uid)}
-                    className={`px-2 py-1 rounded-[6px] text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border ${
+                    className={`px-2 py-1 rounded-[6px] text-xs font-semibold flex items-center gap-[5px] transition-all cursor-pointer border ${
                       isSelected
                         ? 'bg-emerald-700 text-white border-emerald-800 shadow-2xs ring-1 ring-emerald-500/40'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                     }`}
                   >
                     <User className={`w-3 h-3 ${isSelected ? 'text-emerald-200' : 'text-slate-400'}`} />
@@ -652,8 +937,8 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
           </div>
 
           {/* Date & TimeSlot (Coordinati e affiancati) */}
-          <div className="grid grid-cols-2 gap-[7px]">
-            <div className="space-y-[7px]">
+          <div className="grid grid-cols-2 gap-[5px]">
+            <div className="space-y-[5px]">
               <label className="font-bold text-slate-800 dark:text-slate-200 block text-xs uppercase tracking-wider">
                 DATA INTERVENTO *
               </label>
@@ -666,12 +951,12 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                   setDate(val);
                   setPlannedDates([val]);
                 }}
-                className="w-full p-[7px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs font-mono text-slate-900 dark:text-slate-100"
+                className="w-full p-[5px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono text-slate-900 dark:text-slate-100 shadow-2xs focus:outline-emerald-600"
               />
             </div>
 
-            <div className="space-y-[7px]">
-              <label className="font-bold text-slate-800 dark:text-slate-200 block text-xs uppercase tracking-wider flex items-center justify-between">
+            <div className="space-y-[5px]">
+              <label className="font-bold text-slate-800 dark:text-slate-200 block text-xs uppercase tracking-wider flex items-center justify-between gap-[5px]">
                 <span>FASCIA ORARIA</span>
                 {pricingMode === 'hourly' && (
                   <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-normal font-mono">
@@ -684,13 +969,13 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                 value={timeSlot}
                 onChange={(e) => setTimeSlot(e.target.value)}
                 placeholder="es. 08:30 - 12:30"
-                className="w-full p-[7px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs font-mono text-slate-900 dark:text-slate-100"
+                className="w-full p-[5px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono text-slate-900 dark:text-slate-100 shadow-2xs focus:outline-emerald-600"
               />
             </div>
           </div>
 
           {/* Title */}
-          <div className="space-y-[7px]">
+          <div className="space-y-[5px]">
             <label className="font-bold text-slate-800 dark:text-slate-200 block text-xs uppercase tracking-wider">
               TITOLO INTERVENTO *
             </label>
@@ -700,12 +985,12 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="es. Sfalcio prato e potatura siepe"
-              className="w-full p-[7px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs focus:outline-emerald-600 font-semibold text-slate-900 dark:text-slate-100"
+              className="w-full p-[5px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs focus:outline-emerald-600 font-semibold text-slate-900 dark:text-slate-100 shadow-2xs"
             />
           </div>
 
           {/* Rich Note Box per Descrizione Intervento (identico a Note Operative cliente) */}
-          <div className="space-y-[7px]">
+          <div className="space-y-[5px]">
             <RichNoteBox
               label="DESCRIZIONE INTERVENTO"
               value={description}
@@ -715,25 +1000,25 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
           </div>
 
           {/* Tipologia Intervento: Singolo vs Periodico */}
-          <div className="p-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-[7px] space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="font-bold text-slate-800 dark:text-slate-200 text-xs flex items-center gap-1.5 uppercase tracking-wider">
+          <div className="p-[5px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[7px] space-y-[5px] shadow-2xs">
+            <div className="flex items-center justify-between gap-[5px]">
+              <label className="font-bold text-slate-800 dark:text-slate-200 text-xs flex items-center gap-[5px] uppercase tracking-wider">
                 <Repeat className="w-3.5 h-3.5 text-emerald-600" />
                 <span>TIPOLOGIA INTERVENTO</span>
               </label>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-[5px]">
               <button
                 type="button"
                 onClick={() => {
                   setInterventionType('singolo');
                   setBillingArrangement('standard');
                 }}
-                className={`py-2 px-2.5 rounded-[7px] text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                className={`py-2 px-2.5 rounded-[7px] text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-[5px] ${
                   interventionType === 'singolo'
                     ? 'bg-slate-900 text-white border-slate-950 shadow-xs ring-1 ring-slate-400 dark:bg-slate-100 dark:text-slate-900'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
                 <CalendarIcon className="w-3.5 h-3.5 text-slate-400" />
@@ -747,10 +1032,10 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                   setBillingArrangement('fine_mese_giornate');
                   recalculateTotal(plannedDates, pricingMode, hourlyRate, estimatedHoursPerSession, ratePerSession);
                 }}
-                className={`py-2 px-2.5 rounded-[7px] text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                className={`py-2 px-2.5 rounded-[7px] text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-[5px] ${
                   interventionType === 'generale'
                     ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs ring-2 ring-emerald-500/60'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-emerald-600 dark:hover:border-emerald-500'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-emerald-600 dark:hover:border-emerald-500'
                 }`}
               >
                 <Repeat className="w-3.5 h-3.5" />
@@ -760,33 +1045,33 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
 
             {/* Sottosezione per Intervento Periodico / Continuativo */}
             {interventionType === 'generale' && (
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-3 bg-emerald-50/50 dark:bg-emerald-950/20 p-2.5 rounded-[7px] border border-emerald-200/60 dark:border-emerald-900/40">
-                <div className="text-[11px] font-bold text-emerald-900 dark:text-emerald-300 flex items-center justify-between">
+              <div className="space-y-[5px] bg-emerald-50/50 dark:bg-emerald-950/20 p-[5px] rounded-[7px] border border-emerald-200/60 dark:border-emerald-900/40">
+                <div className="text-[11px] font-bold text-emerald-900 dark:text-emerald-300 flex items-center justify-between gap-[5px]">
                   <span>Accordo Lavoro & Pianificazione Date</span>
                   <span className="text-[10px] font-normal text-emerald-700 dark:text-emerald-400">Pianifica le date e la tariffa</span>
                 </div>
 
                 {/* 1. PIANIFICAZIONE LIBERA DELLE DATE */}
-                <div className="space-y-1.5 bg-white dark:bg-slate-900 p-2 rounded-[6px] border border-slate-200 dark:border-slate-700">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                <div className="space-y-[5px] bg-white dark:bg-slate-900 p-[5px] rounded-[6px] border border-slate-200 dark:border-slate-700">
+                  <div className="flex items-center justify-between gap-[5px]">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-[5px]">
                       <CalendarIcon className="w-3.5 h-3.5 text-emerald-600" />
                       <span>Date Pianificate</span>
                     </label>
                   </div>
 
                   {/* Input date + pulsante +7 gg + pulsante aggiungi adattati alla larghezza */}
-                  <div className="grid grid-cols-[1fr_auto_1fr] gap-1.5 w-full items-center">
+                  <div className="grid grid-cols-[1fr_auto_1fr] gap-[5px] w-full items-center">
                     <input
                       type="date"
                       value={dateToAdd}
                       onChange={(e) => setDateToAdd(e.target.value)}
-                      className="w-full p-1.5 px-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] font-mono text-slate-900 dark:text-slate-100 min-w-0"
+                      className="w-full p-[5px] text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] font-mono text-slate-900 dark:text-slate-100 min-w-0"
                     />
                     <button
                       type="button"
                       onClick={() => handleAddDaysShortcut(7)}
-                      className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-[6px] border border-slate-300 dark:border-slate-700 text-xs font-bold whitespace-nowrap cursor-pointer shadow-2xs"
+                      className="px-2.5 py-[5px] bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-[6px] border border-slate-300 dark:border-slate-700 text-xs font-bold whitespace-nowrap cursor-pointer shadow-2xs"
                       title="Aggiungi data tra 7 giorni"
                     >
                       +7 gg
@@ -794,21 +1079,21 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                     <button
                       type="button"
                       onClick={() => handleAddPlannedDate()}
-                      className="w-full p-1.5 px-2.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-[6px] text-xs flex items-center justify-center gap-1 cursor-pointer shadow-xs transition-colors whitespace-nowrap min-w-0"
+                      className="w-full p-[5px] bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-[6px] text-xs flex items-center justify-center gap-[5px] cursor-pointer shadow-xs transition-colors whitespace-nowrap min-w-0"
                     >
                       <Plus className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">Aggiungi Data</span>
                     </button>
                   </div>
 
-                  {/* Lista chips delle date pianificate (visibili tutte senza scrollare, gap 3px, senza anno) */}
-                  <div className="flex flex-wrap gap-[3px] pt-1">
+                  {/* Lista chips delle date pianificate */}
+                  <div className="flex flex-wrap gap-[5px]">
                     {plannedDates.map((dStr, idx) => {
                       const formatted = formatItalianDate(dStr, { weekday: 'short', day: '2-digit', month: '2-digit' });
                       return (
                         <span
                           key={dStr}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] text-[10px] font-mono font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 shadow-2xs"
+                          className="inline-flex items-center gap-[5px] px-1.5 py-0.5 rounded-[4px] text-[10px] font-mono font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 shadow-2xs"
                         >
                           <span className="font-bold text-[9.5px] text-emerald-600 dark:text-emerald-400">#{idx + 1}</span>
                           <span>{formatted}</span>
@@ -816,7 +1101,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                             <button
                               type="button"
                               onClick={() => handleRemovePlannedDate(dStr)}
-                              className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors ml-0.5 cursor-pointer"
+                              className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
                               title="Rimuovi data"
                             >
                               <X className="w-2.5 h-2.5" />
@@ -829,11 +1114,11 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                 </div>
 
                 {/* 2. MODALITÀ TARIFFA: A ORE vs A USCITA vs FORFAIT */}
-                <div className="space-y-1.5 bg-white dark:bg-slate-900 p-2 rounded-[6px] border border-slate-200 dark:border-slate-700">
+                <div className="space-y-[5px] bg-white dark:bg-slate-900 p-[5px] rounded-[6px] border border-slate-200 dark:border-slate-700">
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                     Modalità di Calcolo Tariffa
                   </label>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-3 gap-[5px]">
                     {[
                       { id: 'hourly', label: 'Oraria (€/h)' },
                       { id: 'per_session', label: 'A Uscita (€)' },
@@ -850,7 +1135,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                         className={`py-1.5 px-1.5 rounded-[6px] text-[10px] font-bold border transition-colors cursor-pointer text-center ${
                           pricingMode === mode.id
                             ? 'bg-emerald-800 text-white border-emerald-900 shadow-2xs'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-emerald-500'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-emerald-500'
                         }`}
                       >
                         {mode.label}
@@ -860,9 +1145,9 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
 
                   {/* Campi specifici in base alla modalità scelta */}
                   {pricingMode === 'hourly' && (
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="space-y-1">
+                    <div className="pt-[5px] border-t border-slate-100 dark:border-slate-800 space-y-[5px]">
+                      <div className="grid grid-cols-2 gap-[5px]">
+                        <div className="space-y-[5px]">
                           <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400">
                             Tariffa Oraria (€/ora) *
                           </label>
@@ -878,12 +1163,12 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                                 setHourlyRate(val);
                                 recalculateTotal(plannedDates, 'hourly', val, estimatedHoursPerSession, ratePerSession);
                               }}
-                              className="w-full p-1.5 pl-6 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400"
+                              className="w-full p-[5px] pl-6 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400"
                             />
                           </div>
                         </div>
 
-                        <div className="space-y-1">
+                        <div className="space-y-[5px]">
                           <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400">
                             Stima Ore per Uscita
                           </label>
@@ -897,19 +1182,19 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                               setEstimatedHoursPerSession(val);
                               recalculateTotal(plannedDates, 'hourly', hourlyRate, val, ratePerSession);
                             }}
-                            className="w-full p-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-slate-900 dark:text-slate-100"
+                            className="w-full p-[5px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-slate-900 dark:text-slate-100"
                           />
                         </div>
                       </div>
 
-                      <div className="p-2 bg-emerald-50/70 dark:bg-emerald-950/40 rounded-[6px] border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-900 dark:text-emerald-300 flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
+                      <div className="p-[5px] bg-emerald-50/70 dark:bg-emerald-950/40 rounded-[6px] border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-900 dark:text-emerald-300 flex items-center justify-between gap-[5px]">
+                        <span className="flex items-center gap-[5px]">
                           <Clock className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                           <span>
                             {plannedDates.length} uscite × {estimatedHoursPerSession}h = <strong>{plannedDates.length * estimatedHoursPerSession} ore stimate</strong> a €{hourlyRate}/h
                           </span>
                         </span>
-                        <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                        <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
                           € {(plannedDates.length * estimatedHoursPerSession * hourlyRate).toFixed(2)} (stimato)
                         </span>
                       </div>
@@ -920,8 +1205,8 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                   )}
 
                   {pricingMode === 'per_session' && (
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                      <div className="space-y-1">
+                    <div className="pt-[5px] border-t border-slate-100 dark:border-slate-800 space-y-[5px]">
+                      <div className="space-y-[5px]">
                         <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400">
                           Prezzo Fisso a Singola Uscita / Giornata (€)
                         </label>
@@ -937,12 +1222,12 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                               setRatePerSession(val);
                               recalculateTotal(plannedDates, 'per_session', hourlyRate, estimatedHoursPerSession, val);
                             }}
-                            className="w-full p-1.5 pl-6 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400"
+                            className="w-full p-[5px] pl-6 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400"
                           />
                         </div>
                       </div>
 
-                      <div className="p-2 bg-emerald-50/70 dark:bg-emerald-950/40 rounded-[6px] border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-900 dark:text-emerald-300 flex items-center justify-between">
+                      <div className="p-[5px] bg-emerald-50/70 dark:bg-emerald-950/40 rounded-[6px] border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-900 dark:text-emerald-300 flex items-center justify-between gap-[5px]">
                         <span>
                           {plannedDates.length} uscite × €{ratePerSession}
                         </span>
@@ -954,8 +1239,8 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                   )}
 
                   {pricingMode === 'fixed' && (
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                      <div className="space-y-1">
+                    <div className="pt-[5px] border-t border-slate-100 dark:border-slate-800 space-y-[5px]">
+                      <div className="space-y-[5px]">
                         <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400">
                           Importo Fisso Concordato (€)
                         </label>
@@ -967,7 +1252,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                             min="0"
                             value={price}
                             onChange={(e) => setPrice(parseFloat(e.target.value) || 0)}
-                            className="w-full p-1.5 pl-6 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400"
+                            className="w-full p-[5px] pl-6 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400"
                           />
                         </div>
                       </div>
@@ -979,11 +1264,11 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                 {renderNaturandoCard()}
 
                 {/* 3. MODALITÀ ACCORDO PAGAMENTO */}
-                <div className="space-y-1">
+                <div className="space-y-[5px]">
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                     Accordo di Pagamento
                   </label>
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-3 gap-[5px]">
                     {[
                       { id: 'fine_mese_giornate', label: 'Fine Mese' },
                       { id: 'fine_ciclo_interventi', label: 'Fine Interventi' },
@@ -1010,21 +1295,21 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
           </div>
 
           {/* Financial & Payment Section */}
-          <div className="p-2.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-[7px] space-y-2.5">
-            <span className="font-bold text-emerald-900 dark:text-emerald-300 uppercase tracking-wider block text-[11px] flex items-center justify-between">
-              <span className="flex items-center gap-[7px]">
+          <div className="p-[5px] bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-[7px] space-y-[5px]">
+            <span className="font-bold text-emerald-900 dark:text-emerald-300 uppercase tracking-wider block text-[11px] flex items-center justify-between gap-[5px]">
+              <span className="flex items-center gap-[5px]">
                 <Euro className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                 <span>Importo Lavoro & Gestione Pagamento</span>
               </span>
             </span>
 
             {/* Tariffazione (Scegli tra Giornata, Oraria, A Corpo) */}
-            <div className="space-y-1.5 p-2 bg-white dark:bg-slate-900 rounded-[7px] border border-slate-200 dark:border-slate-700 shadow-2xs">
+            <div className="space-y-[5px] p-[5px] bg-white dark:bg-slate-900 rounded-[7px] border border-slate-200 dark:border-slate-700 shadow-2xs">
               <label className="font-bold text-slate-800 dark:text-slate-200 block text-xs uppercase tracking-wider">
                 Tariffazione
               </label>
 
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-[5px]">
                 {[
                   { id: 'per_session', label: 'Giornata' },
                   { id: 'hourly', label: 'Oraria' },
@@ -1057,13 +1342,13 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
 
               {/* Dettagli specifici per la tariffazione scelta */}
               {pricingMode === 'per_session' && (
-                <div className="pt-1.5 grid grid-cols-2 gap-2 text-xs">
-                  <div className="space-y-1">
+                <div className="pt-[5px] grid grid-cols-2 gap-[5px] text-xs">
+                  <div className="space-y-[5px]">
                     <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                       Tariffa Giornaliera (€/gg) *
                     </label>
                     <div className="relative">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">€</span>
+                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">€</span>
                       <input
                         type="number"
                         min="0"
@@ -1075,12 +1360,12 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                           const count = interventionType === 'generale' ? plannedDates.length : (sessionsCount || 1);
                           setPrice(val * count);
                         }}
-                        className="w-full p-1.5 pl-6 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 focus:outline-emerald-600"
+                        className="w-full p-[5px] pl-6 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 focus:outline-emerald-600"
                       />
                     </div>
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-[5px]">
                     <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                       N. Giornate / Uscite
                     </label>
@@ -1095,20 +1380,20 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                         setSessionsCount(val);
                         setPrice((ratePerSession || 120) * val);
                       }}
-                      className="w-full p-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-slate-900 dark:text-slate-100 disabled:opacity-70 focus:outline-emerald-600"
+                      className="w-full p-[5px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-slate-900 dark:text-slate-100 disabled:opacity-70 focus:outline-emerald-600"
                     />
                   </div>
                 </div>
               )}
 
               {pricingMode === 'hourly' && (
-                <div className="pt-1.5 grid grid-cols-2 gap-2 text-xs">
-                  <div className="space-y-1">
+                <div className="pt-[5px] grid grid-cols-2 gap-[5px] text-xs">
+                  <div className="space-y-[5px]">
                     <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                       Tariffa Oraria (€/h) *
                     </label>
                     <div className="relative">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">€</span>
+                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">€</span>
                       <input
                         type="number"
                         min="0"
@@ -1120,12 +1405,12 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                           const count = interventionType === 'generale' ? plannedDates.length : (sessionsCount || 1);
                           setPrice(val * (estimatedHoursPerSession || 4) * count);
                         }}
-                        className="w-full p-1.5 pl-6 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 focus:outline-emerald-600"
+                        className="w-full p-[5px] pl-6 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 focus:outline-emerald-600"
                       />
                     </div>
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-[5px]">
                     <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                       Ore Stimate (h)
                     </label>
@@ -1140,7 +1425,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                         const count = interventionType === 'generale' ? plannedDates.length : (sessionsCount || 1);
                         setPrice((hourlyRate || 30) * val * count);
                       }}
-                      className="w-full p-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-slate-900 dark:text-slate-100 focus:outline-emerald-600"
+                      className="w-full p-[5px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[6px] text-xs font-mono font-bold text-slate-900 dark:text-slate-100 focus:outline-emerald-600"
                     />
                   </div>
                 </div>
@@ -1148,13 +1433,13 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
             </div>
 
             {/* Prezzo e Incassato Finora */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
+            <div className="grid grid-cols-2 gap-[5px]">
+              <div className="space-y-[5px]">
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block text-xs">
                   Prezzo Totale Intervento (€) *
                 </label>
                 <div className="relative">
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold">€</span>
+                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 font-bold">€</span>
                   <input
                     type="number"
                     required
@@ -1166,17 +1451,17 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                       setPrice(val);
                       if (paymentStatus === 'paid') setPaidAmount(val);
                     }}
-                    className="w-full p-[7px] pl-7 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 focus:outline-emerald-600"
+                    className="w-full p-[5px] pl-6 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 focus:outline-emerald-600"
                   />
                 </div>
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-[5px]">
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block text-xs">
                   Incassato Finora (€)
                 </label>
                 <div className="relative">
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold">€</span>
+                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 font-bold">€</span>
                   <input
                     type="number"
                     min="0"
@@ -1193,18 +1478,18 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                         setPaymentStatus('unpaid');
                       }
                     }}
-                    className="w-full p-[7px] pl-7 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono font-bold text-slate-900 dark:text-slate-100 focus:outline-emerald-600"
+                    className="w-full p-[5px] pl-6 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono font-bold text-slate-900 dark:text-slate-100 focus:outline-emerald-600"
                   />
                 </div>
               </div>
             </div>
 
             {/* Stato Pagamento - SU UNICO RIGO (3 colonne fisse) */}
-            <div className="space-y-1">
+            <div className="space-y-[5px]">
               <label className="font-semibold text-slate-700 dark:text-slate-300 block text-xs">
                 Stato Pagamento
               </label>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-[5px]">
                 {PAYMENT_STATUSES.map((ps) => {
                   const isSelected = paymentStatus === ps.id;
                   return (
@@ -1234,11 +1519,11 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
             </div>
 
             {/* Modalità Pagamento - SU 3 COLONNE OGNI RIGO */}
-            <div className="space-y-1">
+            <div className="space-y-[5px]">
               <label className="font-semibold text-slate-700 dark:text-slate-300 block text-xs">
                 Modalità Pagamento Predefinita *
               </label>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-[5px]">
                 {PAYMENT_METHODS.map((pm) => {
                   const isSelected = paymentMethod === pm.id;
                   return (
@@ -1260,8 +1545,8 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
             </div>
 
             {/* Sezione Acconti Ricevuti (quando il lavoro è in essere) */}
-            <div className="pt-2.5 mt-2.5 border-t border-dashed border-emerald-300 dark:border-emerald-800/80 space-y-2">
-              <div className="flex items-center justify-between">
+            <div className="pt-[5px] mt-[5px] border-t border-dashed border-emerald-300 dark:border-emerald-800/80 space-y-[5px]">
+              <div className="flex items-center justify-between gap-[5px]">
                 <div>
                   <span className="font-bold text-xs text-slate-900 dark:text-slate-100 uppercase tracking-wide block">
                     Acconti Ricevuti ({installments.length})
@@ -1281,7 +1566,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                     setInstAmount(remaining > 0 ? remaining : 50);
                     setIsAddingInstallment(!isAddingInstallment);
                   }}
-                  className="p-1.5 px-3 bg-emerald-800 hover:bg-emerald-700 text-white rounded-[7px] text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
+                  className="p-[5px] px-2.5 bg-emerald-800 hover:bg-emerald-700 text-white rounded-[7px] text-xs font-bold transition-colors cursor-pointer flex items-center gap-[5px] shadow-xs"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{isAddingInstallment ? 'Annulla' : 'Acconto'}</span>
@@ -1290,13 +1575,13 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
 
               {/* Form Rapido per Aggiungere un Acconto */}
               {isAddingInstallment && (
-                <div className="p-3 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-[7px] space-y-2.5 shadow-xs">
+                <div className="p-[5px] bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-[7px] space-y-[5px] shadow-xs">
                   <div className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
                     Registrazione Nuovo Acconto
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div className="space-y-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-[5px]">
+                    <div className="space-y-[5px]">
                       <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                         Importo Acconto (€) *
                       </label>
@@ -1306,12 +1591,12 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                         step="0.01"
                         value={instAmount}
                         onChange={(e) => setInstAmount(parseFloat(e.target.value) || 0)}
-                        className="w-full p-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 focus:outline-emerald-600"
+                        className="w-full p-[5px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 focus:outline-emerald-600"
                         placeholder="es. 200"
                       />
                     </div>
 
-                    <div className="space-y-1">
+                    <div className="space-y-[5px]">
                       <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                         Data Pagamento Acconto *
                       </label>
@@ -1319,17 +1604,17 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                         type="date"
                         value={instDate}
                         onChange={(e) => setInstDate(e.target.value)}
-                        className="w-full p-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-emerald-600"
+                        className="w-full p-[5px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-emerald-600"
                       />
                     </div>
                   </div>
 
                   {/* Modalità Pagamento Acconto - SU 3 COLONNE OGNI RIGO */}
-                  <div className="space-y-1">
+                  <div className="space-y-[5px]">
                     <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                       Modalità Pagamento Acconto
                     </label>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-3 gap-[5px]">
                       {PAYMENT_METHODS.map((pm) => {
                         const isSel = instMethod === pm.id;
                         return (
@@ -1350,8 +1635,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                     </div>
                   </div>
 
-
-                  <div className="space-y-1">
+                  <div className="space-y-[5px]">
                     <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                       Note Acconto (facoltative)
                     </label>
@@ -1360,15 +1644,15 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                       value={instNotes}
                       onChange={(e) => setInstNotes(e.target.value)}
                       placeholder="es. Bonifico anticipato, contanti ricevuti..."
-                      className="w-full p-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs text-slate-900 dark:text-slate-100"
+                      className="w-full p-[5px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs text-slate-900 dark:text-slate-100"
                     />
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-1">
+                  <div className="flex items-center justify-end gap-[5px] pt-[5px]">
                     <button
                       type="button"
                       onClick={() => setIsAddingInstallment(false)}
-                      className="p-1.5 px-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 rounded-[7px] text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer"
+                      className="p-[5px] px-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-[7px] text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer"
                     >
                       Annulla
                     </button>
@@ -1398,7 +1682,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                         setIsAddingInstallment(false);
                         setInstNotes('');
                       }}
-                      className="p-1.5 px-3.5 bg-emerald-800 hover:bg-emerald-700 text-white rounded-[7px] text-xs font-bold shadow-xs cursor-pointer"
+                      className="p-[5px] px-3 bg-emerald-800 hover:bg-emerald-700 text-white rounded-[7px] text-xs font-bold shadow-xs cursor-pointer"
                     >
                       Conferma Acconto
                     </button>
@@ -1408,14 +1692,14 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
 
               {/* Elenco Acconti già registrati */}
               {installments.length > 0 ? (
-                <div className="space-y-1.5">
+                <div className="space-y-[5px]">
                   {installments.map((inst, index) => (
                     <div
                       key={inst.id}
-                      className="flex items-center justify-between p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[7px] text-xs"
+                      className="flex items-center justify-between gap-[5px] p-[5px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[7px] text-xs"
                     >
                       <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-[5px]">
                           <span className="font-bold text-slate-800 dark:text-slate-200">
                             Acconto #{index + 1}
                           </span>
@@ -1456,7 +1740,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                   ))}
                 </div>
               ) : (
-                <div className="p-2 text-center text-[11px] text-slate-400 dark:text-slate-500 bg-white/60 dark:bg-slate-900/60 rounded-[7px] border border-dashed border-slate-300 dark:border-slate-700">
+                <div className="p-[5px] text-center text-[11px] text-slate-500 dark:text-slate-400 bg-white/80 dark:bg-slate-900/60 rounded-[7px] border border-dashed border-slate-300 dark:border-slate-700">
                   Nessun acconto specifico ancora registrato. Puoi inserire direttamente l'incasso sopra o aggiungere acconti singoli con data e metodo.
                 </div>
               )}
@@ -1466,33 +1750,33 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
           {/* Opzione Naturando per interventi singoli */}
           {interventionType !== 'generale' && renderNaturandoCard()}
 
-          <div className="space-y-[7px]">
-            <label className="font-semibold text-slate-700 dark:text-slate-300 block">Note per l'Operaio</label>
+          <div className="space-y-[5px]">
+            <label className="font-semibold text-slate-800 dark:text-slate-300 block">Note per l'Operaio</label>
             <input
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="es. Attenzione cancelli o istruzioni speciali..."
-              className="w-full p-[7px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs text-slate-900 dark:text-slate-100"
+              className="w-full p-[5px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs text-slate-900 dark:text-slate-100 shadow-2xs focus:outline-emerald-600"
             />
           </div>
 
           {/* Materials Required Section */}
-          <div className="p-[7px] bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-[7px] space-y-[7px]">
-            <span className="font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider block text-[11px] flex items-center gap-[7px]">
+          <div className="p-[5px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[7px] space-y-[5px] shadow-2xs">
+            <span className="font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider block text-[11px] flex items-center gap-[5px]">
               <Package className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
               Materiali Richiesti dal Magazzino
             </span>
 
             {materialsRequired.length > 0 && (
-              <div className="space-y-[7px]">
+              <div className="space-y-[5px]">
                 {materialsRequired.map((mat) => (
                   <div
                     key={mat.itemId}
-                    className="flex items-center justify-between p-[7px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs"
+                    className="flex items-center justify-between p-[5px] bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs gap-[5px]"
                   >
                     <span className="font-medium text-slate-800 dark:text-slate-200">{mat.name}</span>
-                    <div className="flex items-center gap-[7px]">
+                    <div className="flex items-center gap-[5px]">
                       <span className="font-mono font-bold text-emerald-800 dark:text-emerald-400">
                         {mat.qtyNeeded} {mat.unit}
                       </span>
@@ -1510,11 +1794,11 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
             )}
 
             {/* Selector to add requirement */}
-            <div className="flex items-center gap-1.5 pt-1 w-full min-w-0">
+            <div className="flex items-center gap-[5px] w-full min-w-0">
               <select
                 value={selectedMatId}
                 onChange={(e) => setSelectedMatId(e.target.value)}
-                className="flex-1 min-w-0 p-[7px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs text-slate-900 dark:text-slate-100 truncate focus:outline-emerald-600"
+                className="flex-1 min-w-0 p-[5px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs text-slate-900 dark:text-slate-100 truncate focus:outline-emerald-600"
               >
                 <option value="">Seleziona</option>
                 {inventory
@@ -1531,13 +1815,13 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                 min="1"
                 value={selectedMatQty}
                 onChange={(e) => setSelectedMatQty(parseInt(e.target.value) || 1)}
-                className="w-12 sm:w-14 shrink-0 p-[7px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs font-mono font-bold text-center text-slate-900 dark:text-slate-100"
+                className="w-12 sm:w-14 shrink-0 p-[5px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono font-bold text-center text-slate-900 dark:text-slate-100"
               />
 
               <button
                 type="button"
                 onClick={handleAddMaterial}
-                className="shrink-0 px-2.5 py-1.5 bg-slate-800 dark:bg-emerald-700 hover:bg-slate-700 dark:hover:bg-emerald-600 text-white font-medium rounded-[7px] text-xs cursor-pointer shadow-xs transition-colors flex items-center gap-1 whitespace-nowrap"
+                className="shrink-0 px-2.5 py-[5px] bg-emerald-700 hover:bg-emerald-600 text-white font-medium rounded-[7px] text-xs cursor-pointer shadow-xs transition-colors flex items-center gap-[5px] whitespace-nowrap"
                 title="Aggiungi materiale"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1547,14 +1831,14 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
           </div>
 
           {/* Attrezzatura Richiesta & Ore Utilizzo */}
-          <div className="p-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-[7px] space-y-[3px]">
-            <div className="flex items-center justify-between">
-              <label className="font-bold text-slate-800 dark:text-slate-200 text-xs flex items-center gap-1.5 uppercase tracking-wider">
+          <div className="p-[5px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[7px] space-y-[5px] shadow-2xs">
+            <div className="flex items-center justify-between gap-[5px]">
+              <label className="font-bold text-slate-800 dark:text-slate-200 text-xs flex items-center gap-[5px] uppercase tracking-wider">
                 <Wrench className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>ATTREZZATURA & ORE DI UTILIZZO</span>
               </label>
               {equipmentRequired.length > 0 && (
-                <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-100 dark:bg-emerald-950/70 px-1.5 py-0.5 rounded-[4px]">
+                <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-100 dark:bg-emerald-950/70 px-1.5 py-0.5 rounded-[4px] shrink-0">
                   {equipmentRequired.reduce((sum, eq) => sum + (eq.hoursUsed || 0), 0)}h conteggiate
                 </span>
               )}
@@ -1562,27 +1846,27 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
 
             {/* Elenco attrezzature già selezionate */}
             {equipmentRequired.length > 0 && (
-              <div className="space-y-[3px]">
+              <div className="space-y-[5px]">
                 {equipmentRequired.map((equip) => {
                   const invItem = inventory.find((i) => i.id === equip.itemId);
                   return (
                     <div
                       key={equip.itemId}
-                      className="flex items-center justify-between p-[7px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs gap-[3px]"
+                      className="flex items-center justify-between p-[5px] bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs gap-[5px]"
                     >
-                      <div className="flex items-center gap-[3px] min-w-0">
+                      <div className="flex items-center gap-[5px] min-w-0">
                         <Wrench className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
                           {equip.name}
                         </span>
                         {invItem?.currentUsageHours !== undefined && (
-                          <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono hidden sm:inline">
                             (Giri attuali: {invItem.currentUsageHours}h)
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-[3px] shrink-0">
+                      <div className="flex items-center gap-[5px] shrink-0">
                         <button
                           type="button"
                           onClick={() => setMaintenanceModalEquipItem({ id: equip.itemId, name: equip.name })}
@@ -1592,7 +1876,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                           <Wrench className="w-3.5 h-3.5" />
                         </button>
 
-                        <div className="flex items-center gap-[3px]">
+                        <div className="flex items-center gap-[5px]">
                           <input
                             type="number"
                             min="0.5"
@@ -1601,7 +1885,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                             onChange={(e) =>
                               handleUpdateEquipmentHours(equip.itemId, parseFloat(e.target.value) || 0)
                             }
-                            className="w-12 sm:w-14 p-1 text-center font-mono font-bold text-emerald-700 dark:text-emerald-400 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[5px] text-xs"
+                            className="w-12 sm:w-14 p-[5px] text-center font-mono font-bold text-emerald-700 dark:text-emerald-400 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-[5px] text-xs"
                           />
                           <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
                             ore
@@ -1623,11 +1907,11 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
             )}
 
             {/* Selettore per aggiungere attrezzatura con ore di utilizzo */}
-            <div className="flex items-center gap-[3px] pt-1 w-full min-w-0">
+            <div className="flex items-center gap-[5px] w-full min-w-0">
               <select
                 value={selectedEquipId}
                 onChange={(e) => setSelectedEquipId(e.target.value)}
-                className="flex-1 min-w-0 p-[7px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs text-slate-900 dark:text-slate-100 truncate focus:outline-emerald-600"
+                className="flex-1 min-w-0 p-[5px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs text-slate-900 dark:text-slate-100 truncate focus:outline-emerald-600"
               >
                 <option value="">Seleziona Attrezzatura</option>
                 {inventory
@@ -1643,7 +1927,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                   })}
               </select>
 
-              <div className="flex items-center gap-[3px] shrink-0">
+              <div className="flex items-center gap-[5px] shrink-0">
                 <input
                   type="number"
                   min="0.5"
@@ -1652,7 +1936,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                   onChange={(e) => setSelectedEquipHours(parseFloat(e.target.value) || 0.5)}
                   placeholder="Ore"
                   title="Ore di utilizzo da conteggiare"
-                  className="w-12 sm:w-14 p-[7px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs font-mono font-bold text-center text-slate-900 dark:text-slate-100"
+                  className="w-12 sm:w-14 p-[5px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-mono font-bold text-center text-slate-900 dark:text-slate-100"
                 />
                 <span className="text-[10px] font-bold text-slate-500">h</span>
               </div>
@@ -1661,7 +1945,7 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
                 type="button"
                 onClick={handleAddEquipment}
                 disabled={!selectedEquipId}
-                className="shrink-0 px-2.5 py-1.5 bg-slate-800 dark:bg-emerald-700 hover:bg-slate-700 dark:hover:bg-emerald-600 disabled:opacity-50 text-white font-medium rounded-[7px] text-xs cursor-pointer shadow-xs transition-colors flex items-center gap-1 whitespace-nowrap"
+                className="shrink-0 px-2.5 py-[5px] bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white font-medium rounded-[7px] text-xs cursor-pointer shadow-xs transition-colors flex items-center gap-[5px] whitespace-nowrap"
                 title="Aggiungi attrezzatura al cantiere"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1671,14 +1955,14 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
           </div>
 
           {/* Status - Rinomina in AGGIORNA LAVORAZIONE e senza righe sopra/sotto */}
-          <div className="space-y-[7px]">
+          <div className="space-y-[5px]">
             <label className="font-bold text-slate-800 dark:text-slate-200 block text-xs uppercase tracking-wider">
               AGGIORNA LAVORAZIONE
             </label>
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value as JobStatus)}
-              className="w-full p-[7px] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-emerald-600"
+              className="w-full p-[5px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-[7px] text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-emerald-600 shadow-2xs"
             >
               <option value="scheduled">Programmato</option>
               <option value="in_progress">In Corso</option>
@@ -1688,17 +1972,17 @@ export const JobModal: React.FC<JobModalProps> = ({ job, initialValues, initialD
           </div>
 
           {/* Action Footer senza divisore sopra */}
-          <div className="pt-2 flex items-center justify-end gap-[7px]">
+          <div className="pt-[5px] flex items-center justify-end gap-[5px]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-[7px] font-medium cursor-pointer transition-colors"
+              className="px-4 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-[7px] font-medium cursor-pointer transition-colors"
             >
               Annulla
             </button>
             <button
               type="submit"
-              className="px-5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-[7px] font-bold shadow-xs flex items-center gap-[7px] cursor-pointer transition-colors"
+              className="px-5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-[7px] font-bold shadow-xs flex items-center gap-[5px] cursor-pointer transition-colors"
             >
               <Check className="w-4 h-4" />
               <span>Salva Intervento</span>
