@@ -16,7 +16,12 @@ import {
   EquipmentMaintenanceRecord,
   Quote,
   CompanyProfile,
+  CompanyCostArea,
 } from '../types';
+import {
+  getSavedCompanyCostAreas,
+  saveCompanyCostAreasLocal,
+} from '../utils/categoryUtils';
 
 export interface MaintenanceRecordPayload {
   newUsageHours?: number;
@@ -110,6 +115,8 @@ interface AppContextType {
   updateQuote: (quote: Quote) => Promise<void>;
   deleteQuote: (id: string) => Promise<void>;
   updateCompanyProfile: (profile: CompanyProfile) => Promise<void>;
+  companyCostAreas: CompanyCostArea[];
+  updateCompanyCostAreas: (areas: CompanyCostArea[]) => Promise<void>;
   // Red Days (Giornate rosse per meteo o imprevisti)
   redDays: string[];
   toggleRedDay: (dateISO: string) => Promise<void>;
@@ -480,7 +487,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // 1. Spese generali
     operationalExpenses.forEach((exp) => {
       if (!exp) return;
-      const sig = `${exp.title}_${exp.amount}_${exp.date}`.toLowerCase().trim();
+      const sig = exp.isCompanyCost
+        ? `company_${exp.id}`
+        : `${exp.title}_${exp.amount}_${exp.date}`.toLowerCase().trim();
       if (!seenIds.has(exp.id) && !seenSigs.has(sig)) {
         seenIds.add(exp.id);
         seenSigs.add(sig);
@@ -575,6 +584,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ...EMPTY_COMPANY_PROFILE };
     }
   });
+
+  const [companyCostAreas, setCompanyCostAreas] = useState<CompanyCostArea[]>(() =>
+    getSavedCompanyCostAreas()
+  );
 
   // Save current user whenever changed
   useEffect(() => {
@@ -782,7 +795,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         pureDocs.forEach((e) => {
           if (!e) return;
-          const sig = `${e.title}_${e.amount}_${e.date}`.toLowerCase().trim();
+          const sig = e.isCompanyCost
+            ? `company_${e.id}`
+            : `${e.title}_${e.amount}_${e.date}`.toLowerCase().trim();
           if (!seenIds.has(e.id) && !seenSigs.has(sig)) {
             seenIds.add(e.id);
             seenSigs.add(sig);
@@ -904,6 +919,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (err) => console.warn('company_settings snapshot error:', err)
     );
 
+    // COMPANY COST STRUCTURE LISTENER (Organigramma & Subcategorie Costi)
+    const unsubCostStructure = onSnapshot(
+      doc(db, 'company_settings', 'cost_structure'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as { areas?: CompanyCostArea[] };
+          if (Array.isArray(data?.areas)) {
+            setCompanyCostAreas(data.areas);
+            saveCompanyCostAreasLocal(data.areas);
+          }
+        }
+      },
+      (err) => console.warn('company_settings cost_structure snapshot error:', err)
+    );
+
     return () => {
       unsubClients();
       unsubJobs();
@@ -916,6 +946,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubRedDays();
       unsubQuotes();
       unsubCompanyProfile();
+      unsubCostStructure();
     };
   }, []);
 
@@ -2519,6 +2550,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const updateCompanyCostAreas = async (areas: CompanyCostArea[]): Promise<void> => {
+    const cleaned = areas
+      .map((a) => ({
+        id: a.id || `area_${Date.now()}`,
+        name: (a.name || '').trim(),
+        subcategories: (a.subcategories || []).map((s) => s.trim()).filter(Boolean),
+      }))
+      .filter((a) => a.name.length > 0);
+
+    setCompanyCostAreas(cleaned);
+    saveCompanyCostAreasLocal(cleaned);
+
+    if (db) {
+      try {
+        await setDoc(
+          doc(db, 'company_settings', 'cost_structure'),
+          sanitizeForFirestore({ areas: cleaned, updatedAt: new Date().toISOString() }),
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn('Firestore setDoc company_settings cost_structure error:', err);
+      }
+    }
+  };
+
   const clearAllData = () => {
     Object.values(STORAGE_KEYS).forEach((k) => {
       try {
@@ -2594,6 +2650,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateQuote,
         deleteQuote,
         updateCompanyProfile,
+        companyCostAreas,
+        updateCompanyCostAreas,
         redDays,
         toggleRedDay,
         isRedDay,

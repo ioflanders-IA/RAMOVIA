@@ -31,11 +31,13 @@ import {
   Settings2,
   ChevronRight,
   Archive,
+  Building2,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 import { ExpenseModal } from './ExpenseModal';
 import { CategoryManagerModal } from './CategoryManagerModal';
+import { CompanyCostManagerPage } from './CompanyCostManagerPage';
 import { getClientColor } from '../../utils/clientColors';
 import { getCostCategoryInfo } from '../clients/ClientsView';
 import { getCombinedCategoryList, isSameCategory } from '../../utils/categoryUtils';
@@ -89,7 +91,9 @@ export const PaymentsView: React.FC = () => {
     payouts,
     clients,
     workedDays,
+    companyCostAreas,
     addExpense,
+    updateExpense,
     deleteExpense,
     recordWorkerPayout,
     updateWorkerPayout,
@@ -114,6 +118,7 @@ export const PaymentsView: React.FC = () => {
   // Expense modal state
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [showCategoryManagerModal, setShowCategoryManagerModal] = useState(false);
+  const [showCompanyCostsModal, setShowCompanyCostsModal] = useState(false);
   const [expTitle, setExpTitle] = useState('');
   const [expAmount, setExpAmount] = useState<number>(50);
   const [expCategory, setExpCategory] = useState<ExpenseCategory>('carburante');
@@ -178,7 +183,7 @@ export const PaymentsView: React.FC = () => {
 
   const categoryOptions = useMemo(() => {
     return getCombinedCategoryList(expenses, jobs);
-  }, [expenses, jobs]);
+  }, [expenses, jobs, companyCostAreas]);
 
   const createExpenseLongPressProps = (expId: string) => {
     let pressTimer: NodeJS.Timeout | null = null;
@@ -842,6 +847,12 @@ export const PaymentsView: React.FC = () => {
     return Math.abs(val) % 1 === 0 ? val.toFixed(0) : val.toFixed(2);
   };
 
+  if (showCompanyCostsModal) {
+    return (
+      <CompanyCostManagerPage onBack={() => setShowCompanyCostsModal(false)} />
+    );
+  }
+
   return (
     <div className="space-y-[7px]">
 
@@ -1471,17 +1482,13 @@ export const PaymentsView: React.FC = () => {
 
         return (
           <div className="space-y-[7px]">
-            <div className="flex items-center justify-between pb-1 gap-1.5 flex-wrap">
-              <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 uppercase tracking-wider">
-                REGISTRO SPESE
-              </h3>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {/* Category Filter Dropdown */}
+            <div className="flex items-center justify-between pb-1 gap-1.5">
+              {/* Left: Category Filter Dropdown + Category Gear */}
+              <div className="flex items-center gap-1 min-w-0 flex-1">
                 <select
                   value={expenseCategoryFilter}
                   onChange={(e) => setExpenseCategoryFilter(e.target.value)}
-                  className="p-1 px-2 text-xs font-bold bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-[6px] cursor-pointer shadow-xs focus:ring-1 focus:ring-emerald-500 focus:outline-none max-w-[155px] truncate"
+                  className="p-1 px-2 text-xs font-bold bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-[6px] cursor-pointer shadow-xs focus:ring-1 focus:ring-emerald-500 focus:outline-none min-w-0 flex-1 max-w-[180px] truncate"
                   title="Filtra spese per Categoria"
                 >
                   <option value="all">Tutte le Categorie</option>
@@ -1498,9 +1505,23 @@ export const PaymentsView: React.FC = () => {
                   onClick={() => setShowCategoryManagerModal(true)}
                   title="Gestisci / Rinomina Categorie"
                   aria-label="Gestisci Categorie"
-                  className="p-1.5 rounded-[6px] bg-slate-800 dark:bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs transition-colors cursor-pointer shadow-xs flex items-center justify-center shrink-0"
+                  className="p-1.5 rounded-[6px] bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs transition-colors cursor-pointer shadow-xs flex items-center justify-center shrink-0"
                 >
                   <Settings2 className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Right: Gestione Costi Button (left of Add Expense icon) + Add Expense Orange Wallet Icon */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowCompanyCostsModal(true)}
+                  title="Gestione Costi Organigramma Aziendale"
+                  aria-label="Gestione Costi"
+                  className="px-2 py-1.5 rounded-[6px] bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[11px] sm:text-xs transition-colors cursor-pointer shadow-xs flex items-center gap-1 whitespace-nowrap shrink-0"
+                >
+                  <Building2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Gestione costi</span>
                 </button>
 
                 {/* Add Expense Orange Wallet Icon Button */}
@@ -1590,7 +1611,7 @@ export const PaymentsView: React.FC = () => {
                     {/* Bottom Row: Vendor/Date/Method on Left, Client & Category Badges on Right under Price */}
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate min-w-0 flex-1">
-                        {exp.recipientOrVendor || 'Fornitore non specificato'} · {exp.date} · {getMethodLabel(exp.paymentMethod)}
+                        {exp.recipientOrVendor || exp.companyArea || 'Fornitore non specificato'} · {exp.date} · {getMethodLabel(exp.paymentMethod)}
                       </div>
 
                       <div className="flex items-center justify-end gap-1 shrink-0 ml-auto flex-wrap">
@@ -2614,15 +2635,15 @@ export const PaymentsView: React.FC = () => {
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!expTitle.trim() || expAmount <= 0) return;
-                await deleteExpense(expenseToEdit.id);
-                await addExpense({
+                await updateExpense({
+                  ...expenseToEdit,
                   title: expTitle.trim(),
                   amount: Number(expAmount),
                   category: expCategory,
+                  subcategory: expenseToEdit.isCompanyCost ? expCategory : expenseToEdit.subcategory,
                   paymentMethod: expMethod,
                   recipientOrVendor: expVendor.trim() || undefined,
                   date: expDate,
-                  status: 'paid',
                 });
                 setExpenseToEdit(null);
                 setLongPressedExpenseId(null);

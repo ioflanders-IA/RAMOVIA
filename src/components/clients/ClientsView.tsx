@@ -319,10 +319,39 @@ export const getCostCategoryInfo = (category: JobCostCategory | string) => {
       defaultLabel = 'Spese Generali';
       badgeClass = 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700';
       break;
-    default:
+    default: {
       defaultLabel = rawCat ? rawCat.charAt(0).toUpperCase() + rawCat.slice(1) : 'Altro Costo';
-      badgeClass = 'bg-pink-100 text-pink-800 dark:bg-pink-950/80 dark:text-pink-300 border-pink-200 dark:border-pink-800';
+      const checkLabel = (customLabel || defaultLabel).toLowerCase();
+      if (
+        checkLabel.includes('furgon') ||
+        checkLabel.includes('mezzi') ||
+        checkLabel.includes('assicurazion') ||
+        checkLabel.includes('revisione') ||
+        checkLabel.includes('bollo') ||
+        checkLabel.includes('tagliando') ||
+        checkLabel.includes('pneumatic')
+      ) {
+        badgeClass =
+          'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/80 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800';
+      } else if (
+        checkLabel.includes('commercialista') ||
+        checkLabel.includes('affitto') ||
+        checkLabel.includes('utenz') ||
+        checkLabel.includes('tass') ||
+        checkLabel.includes('impost') ||
+        checkLabel.includes('corsi') ||
+        checkLabel.includes('dpi') ||
+        checkLabel.includes('sede') ||
+        checkLabel.includes('software')
+      ) {
+        badgeClass =
+          'bg-cyan-100 text-cyan-800 dark:bg-cyan-950/80 dark:text-cyan-300 border-cyan-200 dark:border-cyan-800';
+      } else {
+        badgeClass =
+          'bg-pink-100 text-pink-800 dark:bg-pink-950/80 dark:text-pink-300 border-pink-200 dark:border-pink-800';
+      }
       break;
+    }
   }
 
   let finalLabel = customLabel || defaultLabel;

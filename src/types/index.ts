@@ -259,6 +259,12 @@ export interface WeatherData {
 // EXPENSE & FINANCIAL RECORDS
 export type ExpenseCategory = JobCostCategory;
 
+export interface CompanyCostArea {
+  id: string;
+  name: string;
+  subcategories: string[];
+}
+
 export interface ExpenseRecord {
   id: string;
   title: string;
@@ -274,6 +280,9 @@ export interface ExpenseRecord {
   jobCostId?: string;
   clientId?: string;
   clientName?: string;
+  isCompanyCost?: boolean;
+  companyArea?: string;
+  subcategory?: string;
 }
 
 export interface WorkerPayout {

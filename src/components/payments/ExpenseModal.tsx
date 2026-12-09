@@ -14,7 +14,7 @@ interface ExpenseModalProps {
 }
 
 export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) => {
-  const { expenses, jobs, addExpense } = useApp();
+  const { expenses, jobs, companyCostAreas, addExpense } = useApp();
 
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState<number | ''>('');
@@ -33,7 +33,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) =
 
   const categoryOptions = useMemo(() => {
     return getCombinedCategoryList(expenses, jobs);
-  }, [expenses, jobs, customCategories]);
+  }, [expenses, jobs, customCategories, companyCostAreas]);
 
   if (!isOpen) return null;
 

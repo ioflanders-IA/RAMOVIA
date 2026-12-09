@@ -1,4 +1,38 @@
-import { ExpenseRecord, Job } from '../types';
+import { CompanyCostArea, ExpenseRecord, Job } from '../types';
+
+export const DEFAULT_COMPANY_COST_AREAS: CompanyCostArea[] = [
+  {
+    id: 'mezzi',
+    name: 'Mezzi',
+    subcategories: [
+      'Assicurazione furgone',
+      'Revisione furgone',
+      'Bollo automezzi',
+      'Tagliando e officina',
+      'Pneumatici',
+    ],
+  },
+  {
+    id: 'attrezzature_sede',
+    name: 'Attrezzature',
+    subcategories: [
+      'DPI e abbigliamento',
+      'Assicurazione attrezzatura',
+      'Riparazioni straordinarie',
+    ],
+  },
+  {
+    id: 'amministrazione',
+    name: 'Sede',
+    subcategories: [
+      'Commercialista e consulenze',
+      'Affitto deposito / sede',
+      'Utenze e telefonia',
+      'Tasse e imposte',
+      'Corsi e abilitazioni',
+    ],
+  },
+];
 
 export const DEFAULT_CATEGORIES: { id: string; label: string }[] = [
   { id: 'carburante', label: 'Benzina / Carburante' },
@@ -16,6 +50,31 @@ export const DEFAULT_CATEGORIES: { id: string; label: string }[] = [
 
 export const CATEGORY_STORAGE_KEY = 'ramovia_custom_expense_categories';
 export const RENAMED_CATEGORIES_KEY = 'ramovia_renamed_expense_categories';
+export const COMPANY_COST_AREAS_STORAGE_KEY = 'ramovia_company_cost_areas_v1';
+
+export const getSavedCompanyCostAreas = (): CompanyCostArea[] => {
+  try {
+    const saved = localStorage.getItem(COMPANY_COST_AREAS_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // fallback to defaults
+  }
+  return DEFAULT_COMPANY_COST_AREAS.map((a) => ({
+    ...a,
+    subcategories: [...a.subcategories],
+  }));
+};
+
+export const saveCompanyCostAreasLocal = (areas: CompanyCostArea[]): void => {
+  try {
+    localStorage.setItem(COMPANY_COST_AREAS_STORAGE_KEY, JSON.stringify(areas));
+  } catch (e) {
+    console.error('Errore nel salvataggio struttura costi aziendali:', e);
+  }
+};
 
 export const getSavedCustomCategories = (): string[] => {
   try {
@@ -153,6 +212,12 @@ export const getCombinedCategoryList = (
   // 3. Categories from job costs
   jobs.forEach((j) => {
     (j.costs || []).forEach((c) => addIfNotExists(c.category));
+  });
+
+  // 4. Company organigramma subcategories (only if not using renamed override or if used)
+  const companyAreas = getSavedCompanyCostAreas();
+  companyAreas.forEach((area) => {
+    (area.subcategories || []).forEach((sub) => addIfNotExists(sub));
   });
 
   return result;
